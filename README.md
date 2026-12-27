@@ -97,3 +97,18 @@ Safeguards: only opted-in people are sent to; a customer replying `STOP` is opte
 ### Images, videos and documents in campaigns
 
 A template whose header is an image, video or document can be used in a campaign: choose it, attach the file, and every recipient gets that file with the message. Limits: JPG or PNG up to 5 MB, MP4 up to 16 MB, PDF/Word/Excel/PowerPoint/text up to 16 MB. The file is uploaded to WhatsApp (media ids last 30 days). Create the media template itself in WhatsApp Manager, where Meta reviews it; the desk's template form covers text-only templates.
+
+## File storage (Cloudflare R2, optional)
+
+With R2 configured the desk saves photos, voice notes, videos and documents that customers send, shows them in the chat, and keeps a copy of campaign attachments (WhatsApp forgets uploaded files after 30 days; the desk re-uploads the stored copy when an old campaign is started). Files are private and opened through links that expire after 5 minutes.
+
+Set these on the server:
+
+| Variable | Value |
+|---|---|
+| `R2_ACCOUNT_ID` | Cloudflare account ID |
+| `R2_ACCESS_KEY_ID` | R2 API token access key |
+| `R2_SECRET_ACCESS_KEY` | R2 API token secret |
+| `R2_BUCKET` | bucket name (keep the bucket private) |
+
+Settings shows whether storage is working. Without these variables everything else works; customer files appear only as a label such as `[image]`.

@@ -20,6 +20,11 @@ export const config = {
   sessionSecret: env("SESSION_SECRET"),
   anthropicKey: env("ANTHROPIC_API_KEY"),
   anthropicBase: env("ANTHROPIC_BASE_URL", "https://api.anthropic.com").replace(/\/+$/, ""),
+  r2Account: env("R2_ACCOUNT_ID"),
+  r2Key: env("R2_ACCESS_KEY_ID"),
+  r2Secret: env("R2_SECRET_ACCESS_KEY"),
+  r2Bucket: env("R2_BUCKET"),
+  r2Endpoint: env("R2_ENDPOINT"), // optional, for testing
   aiModel: env("AI_MODEL", "claude-haiku-5-5"),
   autoReply: env("AUTO_REPLY", "off") === "on",
 };

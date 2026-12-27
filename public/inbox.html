@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inbox · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=13"></head>
+<title>Inbox · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=14"></head>
 <body data-page="inbox" data-title="Inbox">
 <main class="main" id="main" style="overflow:hidden">
   <div class="inbox" id="inbox">
@@ -16,13 +16,22 @@
     <aside class="dpanel" id="dpanel" aria-label="Details"></aside>
   </div>
 </main>
-<script src="/assets/shell.js?v=13"></script>
+<script src="/assets/shell.js?v=14"></script>
 <script>
 const { $, esc, api, send, toast, clock, initials, title, boot } = desk;
 let me, contacts = [], team = [], cur = null, msgs = [], tab = "all", mode = "reply", details = false, sig = "", lsig = "";
 const DAY = 24 * 3600 * 1000;
 const byId = (id) => contacts.find((c) => c.wa_id === id);
 
+function fileHtml(x) {
+  if (!x.media_key) return "";
+  const u = "/api/media/" + encodeURIComponent(x.id), m = x.media_mime || "";
+  if (m.startsWith("image/")) return `<a href="${u}" target="_blank" rel="noopener"><img class="mimg" src="${u}" loading="lazy" alt="${esc(x.media_name || "Image from customer")}"></a>`;
+  if (m.startsWith("audio/")) return `<audio class="maud" controls preload="none" src="${u}"></audio>`;
+  if (m.startsWith("video/")) return `<video class="mvid" controls preload="metadata" src="${u}"></video>`;
+  return `<a class="link" href="${u}" target="_blank" rel="noopener">Open ${esc(x.media_name || "file")}</a><br>`;
+}
+const bodyHtml = (x) => (x.media_key && /^\[(image|audio|video|document|sticker)(: [^\]]*)?\]$/.test(x.body) ? "" : esc(x.body));
 function chipsFor(c) {
   if (c.conv_status === "resolved") return '<span class="chip dark dot">Resolved</span>';
   if (c.needs_human) return '<span class="chip hot dot">Needs a person</span>';
@@ -134,7 +143,7 @@ async function loadMsgs(scroll) {
     if (d !== last) { last = d; const n = new Date(); html += `<div class="day">${d === n.toDateString() ? "Today" : new Date(x.at).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}</div>`; }
     const t = new Date(x.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     if (x.direction === "note") html += `<div class="note"><div class="who">Private note · ${x.by === "ai" ? "AI" : esc(x.by)} · ${t}</div><div class="bub">${esc(x.body)}</div></div>`;
-    else if (x.direction === "in") html += `<div class="m in"><div class="who">${esc(title(byId(id) || { wa_id: id }))} · ${t}</div><div class="bub">${esc(x.body)}</div></div>`;
+    else if (x.direction === "in") html += `<div class="m in"><div class="who">${esc(title(byId(id) || { wa_id: id }))} · ${t}</div><div class="bub">${fileHtml(x)}${bodyHtml(x)}</div></div>`;
     else { const st = ({ sent: "Sent", delivered: "Delivered", read: "Read", failed: "Not delivered" })[x.status] || "";
       html += `<div class="m out ${x.by === "ai" ? "ai" : ""}"><div class="who">${x.by === "ai" ? "AI assistant" : "Team"} · ${t}</div><div class="bub">${esc(x.body)}</div><div class="st">${st}</div>${x.error ? `<div class="why">Reason: ${esc(x.error)}</div>` : ""}</div>`; }
   }

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Settings · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=13"></head><body data-page="settings" data-title="Settings">
+<title>Settings · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=14"></head><body data-page="settings" data-title="Settings">
 <main class="main" id="main"><div class="page narrow">
   <div id="denied" hidden class="card pad"><b>Only admins can see this page.</b><p class="muted">Ask an admin if something looks wrong with the WhatsApp connection.</p></div>
   <div id="body" hidden style="display:none;flex-direction:column;gap:18px">
@@ -15,7 +15,7 @@
       <div style="margin-top:16px"><button class="btn">Send test message</button></div><div class="err" id="terr" role="alert"></div></form>
   </div>
 </div></main>
-<script src="/assets/shell.js?v=13"></script>
+<script src="/assets/shell.js?v=14"></script>
 <script>
 const { $, esc, api, send, toast, ago, boot } = desk;
 const row = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
@@ -29,6 +29,7 @@ async function check() {
     row("Subscribed apps", c.subscribed ? esc(c.subscribed.join(", ") || "None") + (c.subscribed.includes("Omnigraam Desk") ? "" : " <b>! This desk's app is not subscribed</b>") : c.subscribedError ? `<b>! ${esc(c.subscribedError)}</b>` : "Add WHATSAPP_BUSINESS_ACCOUNT_ID to check") +
     row("Webhook address", "<code>" + esc(c.webhookUrl) + "</code>") +
     row("Server settings", [["token", c.configured.token], ["phone number ID", c.configured.phoneNumberId], ["app secret", c.configured.appSecret], ["verify token", c.configured.verifyToken]].map(([n, o]) => `${n}: ${o ? "set" : "<b>! missing</b>"}`).join(" · ")) +
+    row("File storage", c.storage?.configured ? (c.storage.ok ? '<span class="chip dark dot">Working</span> Customer files and campaign attachments are saved privately.' : `<b>! Not working.</b> ${esc(c.storage.error || "")}`) : "Not set up. Customer photos and files show only as a label. Add the Cloudflare R2 settings to turn this on.") +
     row("AI assistant", c.ai.key ? ({ off: "Off", suggest: "Suggesting replies", auto: "Replying automatically" })[c.ai.mode] : "Not connected (no Anthropic key)");
   const a = c.activity, w = c.webhook;
   $("#recv").innerHTML = row("Last customer message", a.last_in ? ago(a.last_in) : "None received yet") + row("Customer messages, last 24 h", a.in_24h) + row("Last message you sent", a.last_out ? ago(a.last_out) : "None yet") +

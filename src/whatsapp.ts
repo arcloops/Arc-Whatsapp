@@ -63,3 +63,15 @@ export async function uploadMedia(buf: Buffer, mime: string, name: string): Prom
   if (!res.ok || !json.id) throw new Error(json?.error?.error_user_msg ?? json?.error?.message ?? `Upload failed (${res.status})`);
   return json.id as string;
 }
+
+// Downloads a file a customer sent. WhatsApp gives a short-lived address, then the bytes.
+export async function downloadMedia(mediaId: string, maxBytes = 25 * 1024 * 1024): Promise<{ buf: Buffer; mime: string }> {
+  const meta: any = await graphGet(mediaId);
+  if (!meta?.url) throw new Error("No download address for this file");
+  if (Number(meta.file_size) > maxBytes) throw new Error("File is larger than the limit");
+  const res = await fetch(meta.url, { headers: { Authorization: `Bearer ${config.token}` } });
+  if (!res.ok) throw new Error(`Download failed (${res.status})`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > maxBytes) throw new Error("File is larger than the limit");
+  return { buf, mime: String(meta.mime_type ?? res.headers.get("content-type") ?? "application/octet-stream") };
+}

@@ -67,6 +67,10 @@ export async function initDb() {
       campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE, wa_id TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'queued', message_id TEXT, error TEXT, at BIGINT, PRIMARY KEY (campaign_id, wa_id)
     );
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_key TEXT;
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_mime TEXT;
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_name TEXT;
+    ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS media_key TEXT;
     ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS media_id TEXT;
     ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS media_type TEXT;
     ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS media_name TEXT;
@@ -321,15 +325,15 @@ export const listLists = async () =>
      GROUP BY l.id ORDER BY l.created_at DESC`)).rows;
 export const deleteList = async (id: number) => ((await pool.query("DELETE FROM lists WHERE id = $1", [id])).rowCount ?? 0) > 0;
 
-export type Campaign = { id: number; name: string; template: string; lang: string; category: string | null; body: string; params: string; list_id: number | null; status: string; pause_reason: string | null; created_by: string | null; created_at: number; started_at: number | null; finished_at: number | null; media_id: string | null; media_type: string | null; media_name: string | null };
+export type Campaign = { id: number; name: string; template: string; lang: string; category: string | null; body: string; params: string; list_id: number | null; status: string; pause_reason: string | null; created_by: string | null; created_at: number; started_at: number | null; finished_at: number | null; media_id: string | null; media_type: string | null; media_name: string | null; media_key: string | null };
 
-export async function createCampaign(c: { name: string; template: string; lang: string; category: string; body: string; params: unknown[]; listId: number; by: string; media?: { id: string; type: string; name: string } }) {
+export async function createCampaign(c: { name: string; template: string; lang: string; category: string; body: string; params: unknown[]; listId: number; by: string; media?: { id: string; type: string; name: string; key?: string | null } }) {
   const k = await pool.connect();
   try {
     await k.query("BEGIN");
     const r = await k.query(
-      `INSERT INTO campaigns (name, template, lang, category, body, params, list_id, created_by, created_at, media_id, media_type, media_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-      [c.name, c.template, c.lang, c.category, c.body, JSON.stringify(c.params), c.listId, c.by, Date.now(), c.media?.id ?? null, c.media?.type ?? null, c.media?.name ?? null]);
+      `INSERT INTO campaigns (name, template, lang, category, body, params, list_id, created_by, created_at, media_id, media_type, media_name, media_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+      [c.name, c.template, c.lang, c.category, c.body, JSON.stringify(c.params), c.listId, c.by, Date.now(), c.media?.id ?? null, c.media?.type ?? null, c.media?.name ?? null, c.media?.key ?? null]);
     const id = r.rows[0].id as number;
     await k.query(
       `INSERT INTO campaign_recipients (campaign_id, wa_id, status, error)
@@ -373,3 +377,9 @@ export const campaignProblems = async (id: number) =>
     `SELECT r.wa_id, c.name, r.status, COALESCE(m.error, r.error) AS error FROM campaign_recipients r
      JOIN contacts c ON c.wa_id = r.wa_id LEFT JOIN messages m ON m.id = r.message_id
      WHERE r.campaign_id = $1 AND (r.status IN ('failed','skipped') OR m.status = 'failed') ORDER BY r.status, r.wa_id LIMIT 200`, [id])).rows;
+
+export const setMessageMedia = (id: string, key: string, mime: string, name: string | null) =>
+  pool.query("UPDATE messages SET media_key = $2, media_mime = $3, media_name = $4 WHERE id = $1", [id, key, mime, name]);
+export const getMessageMedia = async (id: string) =>
+  (await pool.query("SELECT media_key, media_mime, media_name FROM messages WHERE id = $1 AND media_key IS NOT NULL", [id])).rows[0] as { media_key: string; media_mime: string; media_name: string | null } | undefined;
+export const setCampaignMedia = (id: number, mediaId: string) => pool.query("UPDATE campaigns SET media_id = $2 WHERE id = $1", [id, mediaId]);

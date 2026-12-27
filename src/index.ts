@@ -2,7 +2,8 @@ import express from "express";
 import crypto from "node:crypto";
 import { config } from "./config.js";
 import * as db from "./db.js";
-import { sendTemplate, graphGet, graphPost, sendText, markAsRead, uploadMedia, type Media } from "./whatsapp.js";
+import { sendTemplate, graphGet, graphPost, sendText, markAsRead, uploadMedia, downloadMedia, type Media } from "./whatsapp.js";
+import { storageConfigured, putFile, getFile, signedUrl, storageCheck } from "./storage.js";
 import { startCampaignWorker, paramValues, render, type Param } from "./campaigns.js";
 import { aiReply, aiSettings } from "./ai.js";
 import { fetchSiteText } from "./site.js";
@@ -57,6 +58,19 @@ app.post("/webhook", async (req, res) => {
 });
 
 // Saves statuses and inbound messages. Returns the chats that should get an AI reply.
+const FILE_KINDS = ["image", "document", "audio", "video", "sticker"];
+// Copies a file a customer sent into private storage so the team can open it later.
+async function saveInboundFile(m: any, kind: string) {
+  const f = m[kind];
+  if (!f?.id || !storageConfigured()) return;
+  try {
+    const { buf, mime } = await downloadMedia(f.id);
+    const key = `in/${String(m.from).replace(/\W/g, "")}/${String(m.id).replace(/[^\w.-]/g, "_")}`;
+    await putFile(key, buf, mime);
+    await db.setMessageMedia(m.id, key, mime, f.filename ?? null);
+  } catch (e: any) { console.error("could not save customer file", m.id, e.message); }
+}
+
 async function storeWebhook(body: any): Promise<string[]> {
   const toAnswer = new Set<string>();
   for (const entry of body?.entry ?? []) {
@@ -80,12 +94,15 @@ async function storeWebhook(body: any): Promise<string[]> {
           m.interactive?.button_reply?.title ??
           m.interactive?.list_reply?.title ??
           m.image?.caption ??
-          `[${kind}]`;
+          m.video?.caption ??
+          m.document?.caption ??
+          (m.document?.filename ? `[document: ${m.document.filename}]` : `[${kind}]`);
         const fresh = await db.saveInbound({
           id: m.id, wa_id: m.from, name: names[m.from], body: text, kind, at: Number(m.timestamp) * 1000,
         });
         if (!fresh) continue; // Meta retried a message we already have
         markAsRead(m.id);
+        if (FILE_KINDS.includes(kind)) void saveInboundFile(m, kind); // runs after we answer Meta
         if (kind === "text" && /^\s*(stop|stop all|unsubscribe|opt[- ]?out)\s*[.!]?\s*$/i.test(text)) {
           await db.setOptIn(m.from, -1, "Customer replied STOP"); // never message them again in campaigns
           continue;
@@ -207,6 +224,18 @@ app.get("/api/status", async (_req, res) => {
 });
 app.get("/api/overview", async (_req, res) => res.json(await db.overview()));
 app.get("/api/contacts", async (_req, res) => res.json(await db.listContacts()));
+app.get("/api/media/:id", async (req, res) => {
+  const f = await db.getMessageMedia(req.params.id);
+  if (!f || !storageConfigured()) return res.status(404).json({ error: "File not found." });
+  res.setHeader("Cache-Control", "no-store");
+  res.redirect(302, await signedUrl(f.media_key, f.media_name ?? undefined, 300));
+});
+app.get("/api/campaigns/:id/file", adminOnly, async (req, res) => {
+  const c = await db.getCampaign(Number(req.params.id));
+  if (!c?.media_key || !storageConfigured()) return res.status(404).json({ error: "No stored file for this campaign." });
+  res.setHeader("Cache-Control", "no-store");
+  res.redirect(302, await signedUrl(c.media_key, c.media_name ?? undefined, 300));
+});
 app.get("/api/contacts/:wa/messages", async (req, res) => { await db.markRead(req.params.wa); res.json(await db.listMessages(req.params.wa)); });
 app.post("/api/contacts/:wa/ai", async (req, res) => { await db.setAiPaused(req.params.wa, !!req.body.paused); res.json({ ok: true });
 });
@@ -306,15 +335,21 @@ app.post("/api/campaigns/media", adminOnly, express.raw({ type: () => true, limi
   if (!Buffer.isBuffer(buf) || !buf.length) return res.status(400).json({ error: "The file is empty." });
   if (buf.length > rule.max) return res.status(400).json({ error: `Too large. The limit for this type is ${Math.round(rule.max / 1048576)} MB.` });
   if (!config.token || !config.phoneNumberId) return res.status(409).json({ error: "WhatsApp is not connected." });
-  try { res.json({ id: await uploadMedia(buf, mime, name), type, name }); }
+  try {
+    const id = await uploadMedia(buf, mime, name);
+    let key: string | null = null;
+    if (storageConfigured()) { key = `campaign/${Date.now()}-${name.replace(/ /g, "_")}`; try { await putFile(key, buf, mime); } catch (e: any) { console.error("could not keep campaign file", e.message); key = null; } }
+    res.json({ id, type, name, key });
+  }
   catch (e: any) { res.status(502).json({ error: e.message }); }
 });
-const cleanMedia = (m: any, header: unknown): { ok: true; media?: { id: string; type: "image" | "video" | "document"; name: string } } | { ok: false; error: string } => {
+const cleanMedia = (m: any, header: unknown): { ok: true; media?: { id: string; type: "image" | "video" | "document"; name: string; key?: string | null } } | { ok: false; error: string } => {
   const want = String(header ?? "").toLowerCase();
   if (!["image", "video", "document"].includes(want)) return { ok: true };
   if (!m || m.type !== want || !/^[\w-]{3,64}$/.test(String(m.id ?? ""))) return { ok: false, error: `Attach the ${want} this template needs.` };
-  return { ok: true, media: { id: String(m.id), type: want as "image" | "video" | "document", name: String(m.name ?? "").slice(0, 100) } };
+  return { ok: true, media: { id: String(m.id), type: want as "image" | "video" | "document", name: String(m.name ?? "").slice(0, 100), key: /^campaign\/\d+-[\w.-]+$/.test(String(m.key ?? "")) ? String(m.key) : null } };
 };
+const mimeOf = (name: string | null) => ({ jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", mp4: "video/mp4", pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", txt: "text/plain" } as Record<string, string>)[String(name ?? "").split(".").pop()!.toLowerCase()] ?? "application/octet-stream";
 const cleanParams = (p: unknown): Param[] | null => {
   if (!Array.isArray(p) || p.length > 10) return null;
   return p.map((x: any) => ({ kind: x?.kind === "name" ? "name" : "text", value: String(x?.value ?? "").trim().slice(0, 200) }) as Param);
@@ -356,6 +391,11 @@ app.post("/api/campaigns/:id/:action", adminOnly, async (req, res) => {
     if (!["draft", "paused"].includes(c.status)) return res.status(409).json({ error: `This campaign is ${c.status}.` });
     if (req.body?.confirm !== true) return res.status(400).json({ error: "Confirm the send first." });
     if (!config.token || !config.phoneNumberId) return res.status(409).json({ error: "WhatsApp is not connected." });
+    if (c.media_key && storageConfigured() && Date.now() - Number(c.created_at) > 25 * 24 * 3600 * 1000) {
+      // WhatsApp forgets uploaded files after 30 days, so upload the stored copy again.
+      try { await db.setCampaignMedia(id, await uploadMedia(await getFile(c.media_key), mimeOf(c.media_name), c.media_name ?? "file")); }
+      catch (e: any) { return res.status(502).json({ error: "The attachment expired and could not be re-uploaded: " + e.message }); }
+    }
     await db.setCampaign(id, "sending");
   } else if (a === "pause") { if (c.status === "sending") await db.setCampaign(id, "paused", "Paused by " + whoOf(req).name); }
   else if (a === "cancel") { if (["draft", "sending", "paused"].includes(c.status)) await db.setCampaign(id, "cancelled"); }
@@ -507,6 +547,7 @@ app.get("/api/connection", adminOnly, async (req, res) => {
     webhookUrl: `${req.protocol}://${req.get("host")}/webhook`,
     webhook: hooks, activity: await db.activity(), ai: { mode: (await aiSettings()).mode, key: !!config.anthropicKey },
   };
+  out.storage = storageConfigured() ? { configured: true, ...(await storageCheck()) } : { configured: false };
   if (config.token && config.phoneNumberId) {
     try {
       out.phone = await graphGet(`${config.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating,code_verification_status,name_status,platform_type,throughput`);
