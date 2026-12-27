@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatsApp Desk</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#262b36; --text:#e8eaf0; --mute:#8b93a7; --green:#25d366; --in:#222733; --out:#0b5d3b; }
+  * { box-sizing: border-box; }
+  body { margin:0; height:100vh; display:flex; background:var(--bg); color:var(--text); font:14px/1.45 -apple-system, system-ui, sans-serif; }
+  #list { width:320px; border-right:1px solid var(--line); overflow:auto; background:var(--panel); }
+  #list h1 { margin:0; padding:16px; font-size:16px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; }
+  #dot { width:9px; height:9px; border-radius:50%; background:#c0392b; }
+  #dot.ok { background:var(--green); }
+  .c { padding:12px 16px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .c:hover, .c.on { background:#1e222c; }
+  .c b { display:flex; justify-content:space-between; }
+  .c small { color:var(--mute); display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .badge { background:var(--green); color:#04230f; border-radius:10px; padding:0 7px; font-size:12px; font-weight:600; }
+  #main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  #head { padding:14px 18px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; }
+  #msgs { flex:1; overflow:auto; padding:18px; display:flex; flex-direction:column; gap:6px; }
+  .m { max-width:70%; padding:8px 12px; border-radius:12px; background:var(--in); white-space:pre-wrap; word-break:break-word; }
+  .m.out { align-self:flex-end; background:var(--out); }
+  .m i { display:block; font-size:11px; color:var(--mute); font-style:normal; margin-top:2px; }
+  #bar { display:flex; gap:8px; padding:12px; border-top:1px solid var(--line); }
+  #bar input { flex:1; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--text); }
+  button { background:var(--green); color:#04230f; border:0; border-radius:8px; padding:0 18px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--mute); border:1px solid var(--line); padding:6px 12px; }
+  #empty { margin:auto; color:var(--mute); }
+  @media (max-width:700px){ #list{width:100%} #main{display:none} body.chat #list{display:none} body.chat #main{display:flex} }
+</style>
+</head>
+<body>
+<div id="list"><h1>WhatsApp Desk <span id="dot" title="Meta connection"></span></h1><div id="rows"></div></div>
+<div id="main"><div id="empty">Pick a conversation</div></div>
+<script>
+let cur = null, status = {};
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+const api = (p, o) => fetch("/api" + p, o).then((r) => r.json());
+const time = (t) => new Date(t).toLocaleString([], { hour:"2-digit", minute:"2-digit", day:"numeric", month:"short" });
+
+async function loadList() {
+  const cs = await api("/contacts");
+  $("#rows").innerHTML = cs.map((c) => `<div class="c ${c.wa_id===cur?"on":""}" onclick="openChat('${c.wa_id}')">
+    <b><span>${esc(c.name || "+" + c.wa_id)}</span>${c.unread ? `<span class="badge">${c.unread}</span>` : ""}</b>
+    <small>${esc(c.preview)}</small></div>`).join("") || '<div class="c"><small>No messages yet</small></div>';
+}
+async function openChat(wa) {
+  cur = wa; document.body.classList.add("chat");
+  const [ms, cs] = await Promise.all([api(`/contacts/${wa}/messages`), api("/contacts")]);
+  const c = cs.find((x) => x.wa_id === wa) || {};
+  $("#main").innerHTML = `
+    <div id="head"><div><b>${esc(c.name || "+" + wa)}</b><div style="color:var(--mute)">+${wa}</div></div>
+      <div>${status.autoReply ? `<button class="ghost" onclick="toggleAi(${c.ai_paused?0:1})">${c.ai_paused ? "Resume AI" : "Pause AI"}</button>` : ""}
+      <button class="ghost" onclick="document.body.classList.remove('chat')">Back</button></div></div>
+    <div id="msgs">${ms.map((m) => `<div class="m ${m.direction}">${esc(m.body)}<i>${m.by === "ai" ? "AI · " : ""}${time(m.at)}${m.direction==="out" ? " · " + (m.status||"") : ""}</i></div>`).join("")}</div>
+    <form id="bar" onsubmit="send(event)"><input id="t" placeholder="Type a reply" autocomplete="off"><button>Send</button></form>`;
+  const box = $("#msgs"); box.scrollTop = box.scrollHeight; loadList();
+}
+async function send(e) {
+  e.preventDefault();
+  const text = $("#t").value.trim(); if (!text) return;
+  const r = await api(`/contacts/${cur}/send`, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ text }) });
+  if (r.error) return alert(r.error);
+  openChat(cur);
+}
+async function toggleAi(p) { await api(`/contacts/${cur}/ai`, { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ paused: !!p }) }); openChat(cur); }
+
+(async () => {
+  status = await api("/status"); $("#dot").className = status.connected ? "ok" : "";
+  loadList(); setInterval(() => { loadList(); if (cur && document.activeElement?.id !== "t") openChat(cur); }, 5000);
+})();
+</script>
+</body>
+</html>

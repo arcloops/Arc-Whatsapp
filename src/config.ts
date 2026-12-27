@@ -1,0 +1,18 @@
+function env(name: string, fallback = ""): string {
+  // allow "VALUE   # comment" style lines copied from .env.example
+  return (process.env[name] ?? fallback).split(/\s+#/)[0].trim();
+}
+
+export const config = {
+  port: Number(env("PORT", "3000")),
+  token: env("WHATSAPP_ACCESS_TOKEN"),
+  phoneNumberId: env("WHATSAPP_PHONE_NUMBER_ID"),
+  verifyToken: env("WHATSAPP_VERIFY_TOKEN"),
+  appSecret: env("META_APP_SECRET"),
+  graphVersion: env("GRAPH_VERSION", "v21.0"),
+  adminUser: env("ADMIN_USER", "admin"),
+  adminPassword: env("ADMIN_PASSWORD"),
+  anthropicKey: env("ANTHROPIC_API_KEY"),
+  aiModel: env("AI_MODEL", "claude-haiku-5-5"),
+  autoReply: env("AUTO_REPLY", "off") === "on",
+};
