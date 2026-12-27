@@ -59,3 +59,4 @@ No volume is needed: messages live in Postgres and survive redeploys.
   - **Employee**: uses the inbox and leads, can take an unassigned lead or release their own, cannot manage the team.
 - Role changes and removals apply on the next request. Removing someone unassigns their leads.
 - `PG_POOL_MAX` (optional) caps database connections; default 10.
+- `WHATSAPP_BUSINESS_ACCOUNT_ID` (optional): lets Settings show which apps are subscribed to the WhatsApp account.

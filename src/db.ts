@@ -152,3 +152,15 @@ export async function updateLead(wa: string, patch: { lead_status?: string; assi
   const r = await pool.query(`UPDATE contacts SET ${sets.join(", ")} WHERE wa_id = $${vals.length}`, vals);
   return (r.rowCount ?? 0) > 0;
 }
+
+export async function activity() {
+  const r = (await pool.query(
+    `SELECT
+       MAX(at) FILTER (WHERE direction = 'in')  AS last_in,
+       MAX(at) FILTER (WHERE direction = 'out') AS last_out,
+       COUNT(*) FILTER (WHERE direction = 'in'  AND at > $1)::int AS in_24h,
+       COUNT(*) FILTER (WHERE direction = 'out' AND at > $1)::int AS out_24h,
+       COUNT(*) FILTER (WHERE status = 'failed')::int AS failed
+     FROM messages`, [Date.now() - 24 * 3600 * 1000])).rows[0];
+  return { last_in: r.last_in ?? null, last_out: r.last_out ?? null, in_24h: r.in_24h, out_24h: r.out_24h, failed: r.failed };
+}

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css">
+<style>
+body{overflow:auto} .content{max-width:880px;margin:0 auto;padding:28px 24px 64px}
+h1{font-size:28px;font-weight:700;letter-spacing:-.01em} h2{font-size:18px;font-weight:600;margin:32px 0 8px} .sub{color:var(--muted);font-size:14px;margin:4px 0 20px}
+table{width:100%;border-collapse:collapse} th{text-align:left;font-size:12px;font-weight:600;color:var(--muted);padding:10px 12px;background:var(--quiet);border-bottom:1px solid var(--border)}
+td{padding:12px;border-bottom:1px solid var(--border);vertical-align:middle} .box{border:1px solid var(--border)} small,.m{color:var(--muted);font-size:13px}
+label{display:block;font-size:13px;font-weight:500;margin:14px 0 6px} input.f{width:100%;height:42px;border:1px solid var(--border);padding:0 12px;border-radius:0;background:var(--white)} input.f:focus,textarea.f:focus{outline:none;border-color:var(--charcoal)}
+textarea.f{width:100%;min-height:70px;border:1px solid var(--border);padding:10px 12px;border-radius:0}
+.err{min-height:20px;margin-top:10px;font-size:14px;font-weight:500} .err:not(:empty)::before{content:"! ";font-weight:700}
+dl{display:grid;grid-template-columns:200px 1fr;margin:0;border:1px solid var(--border)} dt,dd{margin:0;padding:11px 14px;border-bottom:1px solid var(--border)} dt{color:var(--muted);font-size:13px;background:var(--quiet)} dd{word-break:break-all}
+dl>:nth-last-child(-n+2){border-bottom:0} code{font-size:13px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--charcoal);color:var(--white);padding:10px 16px;font-size:14px;display:none;max-width:90vw}
+@media(max-width:700px){dl{grid-template-columns:1fr} dt{border-bottom:0;padding-bottom:0} .hide-m{display:none} td,th{padding:10px 8px}}
+</style></head><body>
+<header class="bar"><img src="/assets/logo/arcloops-logo-01-full-color.svg" alt="Arcloops">
+<nav class="nav" aria-label="Main"><a href="/">Inbox</a><a href="/leads">Leads</a><a href="/team">Team</a><a href="/settings" aria-current="page">Settings</a></nav>
+<div class="end"><span class="me" id="me"></span><span class="conn" id="conn"><i></i><span id="connTxt">Checking…</span></span><button class="link" id="out">Sign out</button></div></header>
+<main class="content">
+<h1>Settings</h1><p class="sub">WhatsApp connection health and a way to test sending. Admins only.</p>
+<div id="denied" hidden class="box" style="padding:24px"><b>Only admins can see this page.</b><p class="m">Ask an admin if something looks wrong with the WhatsApp connection.</p></div>
+<div id="body" hidden>
+<div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Connection</h2><button class="btn ghost" id="re" style="height:36px;padding:0 16px;font-size:13px">Check again</button></div>
+<dl id="conn2" style="margin-top:12px"></dl>
+<h2>Receiving messages</h2>
+<p class="m">To test: send a WhatsApp message to the number above from any phone. It should appear in the Inbox within seconds, and "Last customer message" below updates.</p>
+<dl id="recv"></dl>
+<h2>Send a test message</h2>
+<p class="m">Free text only reaches someone who wrote to this number in the last 24 hours. For anyone else, use the Meta sample template, which WhatsApp allows to start a chat.</p>
+<form id="t"><label for="tph">Phone number</label><input class="f" id="tph" inputmode="tel" placeholder="8801712345678" autocomplete="off">
+<label for="tmode">Type</label><select class="select" id="tmode" style="width:100%;height:42px"><option value="text">Free text (24-hour window)</option><option value="template">Sample template (hello_world)</option></select>
+<div id="txtw"><label for="ttx">Message</label><textarea class="f" id="ttx" maxlength="1000">Test message from the Arcloops WhatsApp desk.</textarea></div>
+<div style="margin-top:16px"><button class="btn" style="height:42px">Send test message</button></div><div class="err" id="terr" role="alert"></div></form>
+</div></main><div class="toast" id="toast" role="status"></div>
+<script>const $=(s)=>document.querySelector(s);
+const esc=(s)=>String(s??"").replace(/[&<>"']/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function api(p,o){const r=await fetch("/api"+p,o);if(r.status===401){location.href="/login";throw new Error("signed out")}const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"Request failed");return j}
+const send=(m,p,b)=>api(p,{method:m,headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});
+function toast(t){const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display="none",5000)}
+$("#out").onclick=async()=>{await fetch("/logout",{method:"POST"});location.href="/login"};
+async function boot(){const st=await api("/status");$("#conn").classList.toggle("on",st.connected);$("#connTxt").textContent=st.connected?"WhatsApp connected":"Not connected";
+ const me=await api("/me");$("#me").innerHTML=`<b>${esc(me.name)}</b> · ${me.role==="admin"?"Admin":"Employee"}`;return me}
+const ago=(t)=>{if(!t)return "Never";const m=Math.round((Date.now()-t)/60000);return m<1?"Just now":m<60?m+" min ago":m<1440?Math.round(m/60)+" h ago":new Date(t).toLocaleString()};
+const row=(k,v)=>`<dt>${k}</dt><dd>${v}</dd>`, yes=(b,t,f)=>b?t:`<b>! ${f}</b>`;
+async function check(){
+ $("#conn2").innerHTML=row("Status","Checking…");
+ const c=await api("/connection"), p=c.phone||{};
+ $("#conn2").innerHTML=
+  row("Access to WhatsApp",c.api?.ok?"Working. The access token is accepted.":`<b>! Not working.</b> ${esc(c.api?.error||"Token or phone number ID missing.")}`)+
+  row("Phone number",p.display_phone_number?esc(p.display_phone_number)+" · "+esc(p.verified_name||""):"Unknown")+
+  row("Number quality",esc(p.quality_rating||"Unknown")+(p.platform_type?" · "+esc(p.platform_type):""))+
+  row("Subscribed apps",c.subscribed?esc(c.subscribed.join(", ")||"None")+(c.subscribed.includes("Omnigraam Desk")?"":" <b>! This desk's app is not subscribed</b>"):(c.subscribedError?`<b>! ${esc(c.subscribedError)}</b>`:"Add WHATSAPP_BUSINESS_ACCOUNT_ID to check"))+
+  row("Webhook address","<code>"+esc(c.webhookUrl)+"</code>")+
+  row("Server settings",[["token",c.configured.token],["phone number ID",c.configured.phoneNumberId],["app secret",c.configured.appSecret],["verify token",c.configured.verifyToken]].map(([n,o])=>`${n}: ${o?"set":"<b>! missing</b>"}`).join(" · "))+
+  row("Auto-reply",c.autoReply?"On":"Off");
+ const a=c.activity,w=c.webhook;
+ $("#recv").innerHTML=
+  row("Last customer message",a.last_in?ago(a.last_in):"None received yet")+
+  row("Customer messages, last 24 h",a.in_24h)+
+  row("Last message you sent",a.last_out?ago(a.last_out):"None yet")+
+  row("Failed sends",a.failed?`<b>! ${a.failed}</b>`:"0")+
+  row("Webhook calls since last restart",w.lastOk?"Last valid call "+ago(w.lastOk):"None yet")+
+  (w.lastBad?row("Rejected calls",`<b>! Last bad signature ${ago(w.lastBad)}.</b> Check META_APP_SECRET.`):"");
+}
+$("#tmode").onchange=()=>$("#txtw").hidden=$("#tmode").value==="template";
+$("#re").onclick=()=>check().catch((e)=>toast(e.message));
+$("#t").addEventListener("submit",async(e)=>{e.preventDefault();$("#terr").textContent="";
+ try{await send("POST","/connection/test-send",{phone:$("#tph").value,mode:$("#tmode").value,text:$("#ttx").value});toast("Sent. Check the Inbox for the conversation and its delivery status.");check()}catch(x){$("#terr").textContent=x.message}});
+(async()=>{try{const me=await boot();if(me.role!=="admin"){$("#denied").hidden=false;return}$("#body").hidden=false;await check()}catch(e){toast(e.message)}})();
+</script></body></html>

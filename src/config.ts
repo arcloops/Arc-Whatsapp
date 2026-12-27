@@ -7,6 +7,7 @@ export const config = {
   port: Number(env("PORT", "3000")),
   token: env("WHATSAPP_ACCESS_TOKEN"),
   phoneNumberId: env("WHATSAPP_PHONE_NUMBER_ID"),
+  wabaId: env("WHATSAPP_BUSINESS_ACCOUNT_ID"),
   verifyToken: env("WHATSAPP_VERIFY_TOKEN"),
   appSecret: env("META_APP_SECRET"),
   graphVersion: env("GRAPH_VERSION", "v21.0"),

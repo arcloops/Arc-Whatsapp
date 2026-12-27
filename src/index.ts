@@ -2,7 +2,7 @@ import express from "express";
 import crypto from "node:crypto";
 import { config } from "./config.js";
 import * as db from "./db.js";
-import { sendText, markAsRead } from "./whatsapp.js";
+import { sendTemplate, graphGet, sendText, markAsRead } from "./whatsapp.js";
 import { aiReply } from "./ai.js";
 import { checkCredentials, readSession, startSession, endSession, tooManyAttempts, recordFailure, clearFailures } from "./session.js";
 import { hashPassword, verifyPassword, DUMMY_HASH } from "./passwords.js";
@@ -37,8 +37,11 @@ function validSignature(req: any): boolean {
   return sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
 }
 
+const hooks = { lastOk: null as number | null, lastBad: null as number | null, since: Date.now() };
+
 app.post("/webhook", async (req, res) => {
-  if (!validSignature(req)) return res.sendStatus(401);
+  if (!validSignature(req)) { hooks.lastBad = Date.now(); return res.sendStatus(401); }
+  hooks.lastOk = Date.now();
   let toAnswer: string[];
   try {
     toAnswer = await storeWebhook(req.body); // save first...
@@ -228,6 +231,39 @@ app.patch("/api/contacts/:wa", async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---- Connection check and test send (admins) ------------------------------
+app.get("/api/connection", adminOnly, async (req, res) => {
+  const out: any = {
+    configured: { token: !!config.token, phoneNumberId: !!config.phoneNumberId, appSecret: !!config.appSecret, verifyToken: !!config.verifyToken, wabaId: !!config.wabaId },
+    webhookUrl: `${req.protocol}://${req.get("host")}/webhook`,
+    webhook: hooks, activity: await db.activity(), autoReply: config.autoReply && !!config.anthropicKey,
+  };
+  if (config.token && config.phoneNumberId) {
+    try {
+      out.phone = await graphGet(`${config.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating,code_verification_status,name_status,platform_type,throughput`);
+      out.api = { ok: true };
+    } catch (e: any) { out.api = { ok: false, error: e.message }; }
+  }
+  if (config.token && config.wabaId) {
+    try { out.subscribed = (await graphGet(`${config.wabaId}/subscribed_apps`)).data?.map((a: any) => a.whatsapp_business_api_data?.name ?? "App") ?? []; }
+    catch (e: any) { out.subscribedError = e.message; }
+  }
+  res.json(out);
+});
+
+app.post("/api/connection/test-send", adminOnly, async (req, res) => {
+  const phone = String(req.body?.phone ?? "").replace(/\D/g, "");
+  if (phone.length < 8 || phone.length > 15) return res.status(400).json({ error: "Enter the number with country code, digits only." });
+  const useTemplate = req.body?.mode === "template";
+  const text = String(req.body?.text ?? "").trim().slice(0, 1000) || "Test message from the Arcloops WhatsApp desk.";
+  try {
+    const id = useTemplate ? await sendTemplate(phone, "hello_world") : await sendText(phone, text);
+    await db.createLead(phone, "");
+    await db.saveOutbound({ id, wa_id: phone, body: useTemplate ? "[template: hello_world]" : text, by: "agent", at: Date.now() });
+    res.json({ ok: true, id });
+  } catch (e: any) { res.status(502).json({ error: e.message }); }
+});
+
 app.post("/api/contacts/:wa/send", async (req, res) => {
   const text = String(req.body?.text ?? "").trim();
   if (!text) return res.status(400).json({ error: "Empty message" });
@@ -249,6 +285,8 @@ app.post("/api/contacts/:wa/send", async (req, res) => {
 app.use("/assets", express.static("public/assets", { maxAge: "7d" }));
 app.get("/login", async (req, res) => (await whoIs(req)) ? res.redirect("/") : res.sendFile("login.html", { root: "public" }));
 app.get("/", requirePage, (_req, res) => res.sendFile("index.html", { root: "public" }));
+app.get("/team", requirePage, (_req, res) => res.sendFile("team.html", { root: "public" }));
+app.get("/settings", requirePage, (_req, res) => res.sendFile("settings.html", { root: "public" }));
 app.get("/leads", requirePage, (_req, res) => res.sendFile("leads.html", { root: "public" }));
 
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
