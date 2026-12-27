@@ -31,13 +31,11 @@
     const main = $("#main");
     const shell = document.createElement("div"); shell.className = "shell";
     const rail = document.createElement("aside"); rail.className = "rail";
-    rail.innerHTML = `<img class="mark" src="/assets/logo/omnigraam-mark.svg" alt="Omnigraam">` +
-      NAV.map(([h, l, k, adm]) => `<a class="ni ${page === k ? "on" : ""} ${adm ? "adm" : ""}" href="${h}" title="${l}" aria-label="${l}"${page === k ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${k === "inbox" ? '<span class="badge" id="navBadge" hidden></span>' : ""}</a>`).join("") +
+    rail.innerHTML = NAV.map(([h, l, k, adm]) => `<a class="ni ${page === k ? "on" : ""} ${adm ? "adm" : ""}" href="${h}" title="${l}" aria-label="${l}"${page === k ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${k === "inbox" ? '<span class="badge" id="navBadge" hidden></span>' : ""}</a>`).join("") +
       `<div class="grow"></div><button class="me-btn" id="meBtn" aria-label="Account" title="Account">?</button>`;
-    const col = document.createElement("div"); col.className = "col";
-    const top = document.createElement("header"); top.className = "top";
-    top.innerHTML = `<h1>${esc(heading)}</h1><a class="pill adm hide-m" id="aiPill" href="/ai"><i></i><span id="aiTxt">AI</span></a><a class="pill hide-m" id="conn" href="/settings"><i></i><span id="connTxt">Checking…</span></a>`;
-    col.append(top, main); shell.append(rail, col); document.body.prepend(shell);
+        const top = document.createElement("header"); top.className = "top";
+    top.innerHTML = `<a href="/" aria-label="Arcloops home"><img class="logo" src="/assets/logo/arcloops-logo-01-full-color.svg" alt="Arcloops"></a><h1>${esc(heading)}</h1><a class="pill adm hide-m" id="aiPill" href="/ai"><i></i><span id="aiTxt">AI</span></a><a class="pill hide-m" id="conn" href="/settings"><i></i><span id="connTxt">Checking…</span></a>`;
+    shell.append(top, rail, main); document.body.prepend(shell);
     const menu = document.createElement("div"); menu.className = "me-menu"; menu.hidden = true; menu.innerHTML = `<div class="who"><b id="meName"></b><span id="meRole"></span></div><button id="out">Sign out</button>`;
     document.body.append(menu);
     $("#meBtn").onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; };
