@@ -93,3 +93,7 @@ The **Campaigns** page has three tabs:
 Safeguards: only opted-in people are sent to; a customer replying `STOP` is opted out for good (importing them again does not undo it) and `START` opts them back in; templates with images or button variables are not offered. Sending runs at about 4 messages a second. Meta caps how many different people you can start a conversation with in 24 hours (250, 2,000, 10,000, 100,000, then unlimited). Check the current tier in WhatsApp Manager under Messaging limits.
 
 `GRAPH_BASE_URL` (optional) points the app at a different Graph API address, for testing.
+
+### Images, videos and documents in campaigns
+
+A template whose header is an image, video or document can be used in a campaign: choose it, attach the file, and every recipient gets that file with the message. Limits: JPG or PNG up to 5 MB, MP4 up to 16 MB, PDF/Word/Excel/PowerPoint/text up to 16 MB. The file is uploaded to WhatsApp (media ids last 30 days). Create the media template itself in WhatsApp Manager, where Meta reviews it; the desk's template form covers text-only templates.

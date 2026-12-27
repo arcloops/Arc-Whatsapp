@@ -2,7 +2,7 @@ import express from "express";
 import crypto from "node:crypto";
 import { config } from "./config.js";
 import * as db from "./db.js";
-import { sendTemplate, graphGet, graphPost, sendText, markAsRead } from "./whatsapp.js";
+import { sendTemplate, graphGet, graphPost, sendText, markAsRead, uploadMedia, type Media } from "./whatsapp.js";
 import { startCampaignWorker, paramValues, render, type Param } from "./campaigns.js";
 import { aiReply, aiSettings } from "./ai.js";
 import { fetchSiteText } from "./site.js";
@@ -268,6 +268,7 @@ app.get("/api/templates", adminOnly, async (_req, res) => {
       name: t.name, language: t.language, status: t.status, category: t.category,
       body: t.components?.find((c: any) => c.type === "BODY")?.text ?? "",
       hasMedia: !!t.components?.some((c: any) => c.type === "HEADER" && c.format && c.format !== "TEXT"),
+      header: t.components?.find((c: any) => c.type === "HEADER")?.format ?? null,
       hasButtonsWithVars: !!t.components?.some((c: any) => c.type === "BUTTONS" && JSON.stringify(c).includes("{{")),
     })));
   } catch (e: any) { res.status(502).json({ error: e.message }); }
@@ -292,6 +293,28 @@ app.post("/api/templates", adminOnly, async (req, res) => {
   } catch (e: any) { res.status(422).json({ error: e.message }); }
 });
 
+const MEDIA_RULES: Record<string, { mimes: string[]; max: number }> = {
+  image: { mimes: ["image/jpeg", "image/png"], max: 5 * 1024 * 1024 },
+  video: { mimes: ["video/mp4"], max: 16 * 1024 * 1024 },
+  document: { mimes: ["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-powerpoint", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "text/plain"], max: 16 * 1024 * 1024 },
+};
+app.post("/api/campaigns/media", adminOnly, express.raw({ type: () => true, limit: "17mb" }), async (req, res) => {
+  const type = String(req.query.type ?? ""), mime = String(req.query.mime ?? ""), name = String(req.query.name ?? "file").replace(/[^\w.\- ]/g, "_").slice(0, 100) || "file";
+  const rule = MEDIA_RULES[type], buf = req.body as Buffer;
+  if (!rule) return res.status(400).json({ error: "Choose image, video or document." });
+  if (!rule.mimes.includes(mime)) return res.status(400).json({ error: type === "image" ? "Images must be JPG or PNG." : type === "video" ? "Videos must be MP4." : "That document type is not supported. Use PDF, Word, Excel, PowerPoint or text." });
+  if (!Buffer.isBuffer(buf) || !buf.length) return res.status(400).json({ error: "The file is empty." });
+  if (buf.length > rule.max) return res.status(400).json({ error: `Too large. The limit for this type is ${Math.round(rule.max / 1048576)} MB.` });
+  if (!config.token || !config.phoneNumberId) return res.status(409).json({ error: "WhatsApp is not connected." });
+  try { res.json({ id: await uploadMedia(buf, mime, name), type, name }); }
+  catch (e: any) { res.status(502).json({ error: e.message }); }
+});
+const cleanMedia = (m: any, header: unknown): { ok: true; media?: { id: string; type: "image" | "video" | "document"; name: string } } | { ok: false; error: string } => {
+  const want = String(header ?? "").toLowerCase();
+  if (!["image", "video", "document"].includes(want)) return { ok: true };
+  if (!m || m.type !== want || !/^[\w-]{3,64}$/.test(String(m.id ?? ""))) return { ok: false, error: `Attach the ${want} this template needs.` };
+  return { ok: true, media: { id: String(m.id), type: want as "image" | "video" | "document", name: String(m.name ?? "").slice(0, 100) } };
+};
 const cleanParams = (p: unknown): Param[] | null => {
   if (!Array.isArray(p) || p.length > 10) return null;
   return p.map((x: any) => ({ kind: x?.kind === "name" ? "name" : "text", value: String(x?.value ?? "").trim().slice(0, 200) }) as Param);
@@ -303,7 +326,8 @@ app.post("/api/campaigns/test", adminOnly, async (req, res) => {
   if (!params || !/^[a-z0-9_]{1,512}$/.test(String(b.template ?? ""))) return res.status(400).json({ error: "Pick a template first." });
   try {
     const vals = paramValues(params, "Test");
-    const id = await sendTemplate(phone, b.template, String(b.lang ?? "en_US"), vals);
+    const mm = cleanMedia(b.media, b.headerType); if (!mm.ok) return res.status(400).json({ error: mm.error });
+    const id = await sendTemplate(phone, b.template, String(b.lang ?? "en_US"), vals, mm.media && { id: mm.media.id, type: mm.media.type, filename: mm.media.name });
     await db.createLead(phone, "");
     await db.saveOutbound({ id, wa_id: phone, body: `[Campaign test: ${b.template}] ${render(String(b.body ?? ""), vals)}`, by: "agent", at: Date.now() });
     res.json({ ok: true });
@@ -317,7 +341,8 @@ app.post("/api/campaigns", adminOnly, async (req, res) => {
   if (!params || params.length !== n) return res.status(400).json({ error: "Fill in every variable of the template." });
   if (params.some((p) => p.kind === "text" && !p.value)) return res.status(400).json({ error: "A variable is empty." });
   if (!Number.isInteger(Number(b.listId))) return res.status(400).json({ error: "Pick a contact list." });
-  const id = await db.createCampaign({ name, template: b.template, lang: String(b.lang ?? "en_US").slice(0, 10), category: String(b.category ?? ""), body, params, listId: Number(b.listId), by: whoOf(req).name });
+  const mm = cleanMedia(b.media, b.headerType); if (!mm.ok) return res.status(400).json({ error: mm.error });
+  const id = await db.createCampaign({ name, template: b.template, lang: String(b.lang ?? "en_US").slice(0, 10), category: String(b.category ?? ""), body, params, listId: Number(b.listId), by: whoOf(req).name, media: mm.media });
   res.json({ id, stats: await db.campaignStats(id) });
 });
 app.get("/api/campaigns/:id", adminOnly, async (req, res) => {

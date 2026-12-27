@@ -67,6 +67,9 @@ export async function initDb() {
       campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE, wa_id TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'queued', message_id TEXT, error TEXT, at BIGINT, PRIMARY KEY (campaign_id, wa_id)
     );
+    ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS media_id TEXT;
+    ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS media_type TEXT;
+    ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS media_name TEXT;
     CREATE INDEX IF NOT EXISTS campaign_recipients_q ON campaign_recipients (campaign_id, status);
     ALTER TABLE contacts ADD COLUMN IF NOT EXISTS conv_status TEXT NOT NULL DEFAULT 'open';
     ALTER TABLE contacts ADD COLUMN IF NOT EXISTS needs_human INTEGER NOT NULL DEFAULT 0;
@@ -318,15 +321,15 @@ export const listLists = async () =>
      GROUP BY l.id ORDER BY l.created_at DESC`)).rows;
 export const deleteList = async (id: number) => ((await pool.query("DELETE FROM lists WHERE id = $1", [id])).rowCount ?? 0) > 0;
 
-export type Campaign = { id: number; name: string; template: string; lang: string; category: string | null; body: string; params: string; list_id: number | null; status: string; pause_reason: string | null; created_by: string | null; created_at: number; started_at: number | null; finished_at: number | null };
+export type Campaign = { id: number; name: string; template: string; lang: string; category: string | null; body: string; params: string; list_id: number | null; status: string; pause_reason: string | null; created_by: string | null; created_at: number; started_at: number | null; finished_at: number | null; media_id: string | null; media_type: string | null; media_name: string | null };
 
-export async function createCampaign(c: { name: string; template: string; lang: string; category: string; body: string; params: unknown[]; listId: number; by: string }) {
+export async function createCampaign(c: { name: string; template: string; lang: string; category: string; body: string; params: unknown[]; listId: number; by: string; media?: { id: string; type: string; name: string } }) {
   const k = await pool.connect();
   try {
     await k.query("BEGIN");
     const r = await k.query(
-      `INSERT INTO campaigns (name, template, lang, category, body, params, list_id, created_by, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-      [c.name, c.template, c.lang, c.category, c.body, JSON.stringify(c.params), c.listId, c.by, Date.now()]);
+      `INSERT INTO campaigns (name, template, lang, category, body, params, list_id, created_by, created_at, media_id, media_type, media_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+      [c.name, c.template, c.lang, c.category, c.body, JSON.stringify(c.params), c.listId, c.by, Date.now(), c.media?.id ?? null, c.media?.type ?? null, c.media?.name ?? null]);
     const id = r.rows[0].id as number;
     await k.query(
       `INSERT INTO campaign_recipients (campaign_id, wa_id, status, error)

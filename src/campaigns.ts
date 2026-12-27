@@ -24,8 +24,8 @@ async function run(c: db.Campaign) {
     for (const r of batch) {
       const vals = paramValues(params, r.name);
       try {
-        const id = await sendTemplate(r.wa_id, c.template, c.lang, vals);
-        await db.saveOutbound({ id, wa_id: r.wa_id, body: `[Campaign: ${c.name}] ${render(c.body, vals)}`, by: "agent", at: Date.now() });
+        const id = await sendTemplate(r.wa_id, c.template, c.lang, vals, c.media_id ? { id: c.media_id, type: c.media_type as "image" | "video" | "document", filename: c.media_name ?? undefined } : undefined);
+        await db.saveOutbound({ id, wa_id: r.wa_id, body: `[Campaign: ${c.name}]${c.media_id ? ` [${c.media_type}: ${c.media_name ?? "file"}]` : ""} ${render(c.body, vals)}`, by: "agent", at: Date.now() });
         await db.markRecipient(c.id, r.wa_id, "sent", id, null);
         streak = 0;
       } catch (e: any) {

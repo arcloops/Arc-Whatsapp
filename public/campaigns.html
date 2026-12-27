@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=11"></head>
+<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=13"></head>
 <body data-page="campaigns" data-title="Campaigns">
 <main class="main" id="main"><div class="page">
   <div id="denied" hidden class="card pad"><b>Only admins can run campaigns.</b><p class="muted">Ask an admin to send messages to a list.</p></div>
@@ -62,6 +62,9 @@
   <label class="l" for="cl">Send to</label><select class="select" id="cl" style="width:100%"></select><div class="muted small" id="clH" style="margin-top:6px"></div>
   <label class="l" for="ct">Template</label><select class="select" id="ct" style="width:100%"></select>
   <div id="vars"></div>
+  <div id="mediaBox" hidden style="margin-top:14px"><label class="l" for="mf" id="mLabel">Attachment</label>
+    <input class="input" id="mf" type="file" style="padding-top:8px;height:auto;min-height:40px">
+    <div class="muted small" id="mHint" style="margin-top:6px"></div></div>
   <div class="card pad" style="margin-top:14px;background:var(--quiet)"><div class="muted small">Preview</div><div id="pv" style="white-space:pre-wrap;margin-top:4px">Pick a template to see the message.</div></div>
   <label class="l" for="tp">Send a test first <span class="muted" style="font-weight:400">(your own number, counts as one message)</span></label>
   <div style="display:flex;gap:8px"><input class="input" id="tp" inputmode="tel" placeholder="8801712345678"><button class="btn ghost" id="tsend">Send test</button></div>
@@ -81,10 +84,14 @@
   <div id="tex"></div><div class="err" id="terr" role="alert"></div>
   <div class="row"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="tsub">Submit to Meta for review</button></div></div></div>
 
-<script src="/assets/shell.js?v=11"></script>
+<script src="/assets/shell.js?v=13"></script>
 <script>
 const { $, esc, api, send, toast, ago } = desk;
 const RATE = { MARKETING: 0.07, UTILITY: 0.004, AUTHENTICATION: 0.004 };
+const MEDIA_TYPES = ["IMAGE", "VIDEO", "DOCUMENT"];
+const MEDIA_ACCEPT = { image: ".jpg,.jpeg,.png,image/jpeg,image/png", video: ".mp4,video/mp4", document: ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt" };
+const MEDIA_LIMIT = { image: 5, video: 16, document: 16 };
+let media = null;
 let lists = [], tpls = [], camps = [], tab = "camp", openId = null, parsed = [];
 const chipFor = { draft: "", sending: "dark dot", paused: "hot dot", done: "dark", cancelled: "" };
 const show = (id) => $(id).classList.add("open"), hide = (id) => $(id).classList.remove("open");
@@ -115,7 +122,7 @@ async function openDetail(id) {
 async function paintDetail() {
   if (!openId) return;
   const c = await api("/campaigns/" + openId), s = c.stats, work = s.total - s.skipped, done = s.sent + s.failed;
-  $("#dT").textContent = c.name; $("#dS").textContent = `${c.template} · ${c.status}${c.pause_reason ? " · " + c.pause_reason : ""}`;
+  $("#dT").textContent = c.name; $("#dS").textContent = `${c.template}${c.media_name ? " · " + c.media_type + ": " + c.media_name : ""} · ${c.status}${c.pause_reason ? " · " + c.pause_reason : ""}`;
   const tile = (k, v) => `<div class="tile" style="padding:10px 14px"><div class="k">${k}</div><div class="v" style="font-size:22px">${v}</div></div>`;
   $("#dB").innerHTML = `<div style="margin:14px 0"><div style="height:8px;background:var(--quiet);border:1px solid var(--border)"><div style="height:100%;width:${work ? Math.round(done / work * 100) : 0}%;background:var(--charcoal)"></div></div><div class="muted small" style="margin-top:4px">${done} of ${work} processed</div></div>
     <div class="t3">${tile("Waiting", s.queued)}${tile("Sent", s.sent)}${tile("Delivered", s.delivered)}${tile("Read", s.read)}${tile("Failed", s.failed + s.rejected)}${tile("Skipped", s.skipped)}</div>
@@ -145,15 +152,33 @@ function paintVars() {
   const t = tpl(), n = nVars(t);
   $("#vars").innerHTML = Array.from({ length: n }, (_, i) => `<div data-v style="margin-top:10px"><label class="l" style="margin:0 0 4px">Variable {{${i + 1}}}</label><div class="vrow"><select class="select"><option value="name">Contact's first name</option><option value="text">Same text for everyone</option></select><input class="input" placeholder="Used if there is no name"></div></div>`).join("");
   document.querySelectorAll("#vars select").forEach((s) => s.onchange = () => { s.nextElementSibling.placeholder = s.value === "name" ? "Used if there is no name" : "Text to insert"; preview(); });
-  preview();
+  paintMedia(); preview();
 }
+const headerType = () => { const t = tpl(); return t && MEDIA_TYPES.includes(t.header) ? t.header.toLowerCase() : null; };
+function paintMedia() {
+  media = null; const k = headerType(); $("#mediaBox").hidden = !k; $("#mf").value = "";
+  if (!k) return;
+  $("#mLabel").textContent = `Attach the ${k} for this message`; $("#mf").accept = MEDIA_ACCEPT[k];
+  $("#mHint").textContent = ({ image: "JPG or PNG, up to 5 MB.", video: "MP4, up to 16 MB.", document: "PDF, Word, Excel, PowerPoint or text, up to 16 MB." })[k] + " Every person receives this same file.";
+}
+$("#mf").onchange = async (e) => {
+  const f = e.target.files[0], k = headerType(); media = null; if (!f || !k) return;
+  $("#cerr").textContent = "";
+  if (f.size > MEDIA_LIMIT[k] * 1048576) { $("#cerr").textContent = `That file is over ${MEDIA_LIMIT[k]} MB.`; e.target.value = ""; return; }
+  $("#mHint").textContent = "Uploading…";
+  try {
+    const r = await fetch(`/api/campaigns/media?type=${k}&mime=${encodeURIComponent(f.type)}&name=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Upload failed");
+    media = { id: j.id, type: k, name: f.name }; $("#mHint").textContent = `Ready: ${f.name} (${(f.size / 1048576).toFixed(1)} MB)`;
+  } catch (x) { $("#cerr").textContent = x.message; $("#mHint").textContent = ""; e.target.value = ""; }
+};
 $("#vars").addEventListener("input", preview);
 $("#ct").onchange = paintVars;
 $("#cl").onchange = () => { const l = lists.find((x) => x.id === Number($("#cl").value)); $("#clH").textContent = l ? `${l.opted_in} can receive messages${l.members - l.opted_in ? ", " + (l.members - l.opted_in) + " will be skipped (opted out or no opt-in on file)" : ""}.` : ""; };
 async function newCampaign() {
   $("#cerr").textContent = ""; $("#rev").hidden = true; $("#go").hidden = true; $("#review").hidden = false; $("#cn").value = "";
   if (!tpls.length) { try { await loadTpls(); } catch (e) { toast(e.message); } }
-  const ok = tpls.filter((t) => t.status === "APPROVED" && !t.hasMedia && !t.hasButtonsWithVars);
+  const ok = tpls.filter((t) => t.status === "APPROVED" && (!t.hasMedia || MEDIA_TYPES.includes(t.header)) && !t.hasButtonsWithVars);
   $("#cl").innerHTML = lists.length ? lists.map((l) => `<option value="${l.id}">${esc(l.name)} (${l.members})</option>`).join("") : '<option value="">No lists yet. Import contacts first.</option>';
   $("#ct").innerHTML = ok.length ? ok.map((t) => `<option value="${esc(t.name)}|${esc(t.language)}">${esc(t.name)} · ${esc(t.language)} · ${esc(t.category.toLowerCase())}</option>`).join("") : '<option value="">No approved templates yet. Create one on the Templates tab.</option>';
   $("#cl").onchange(); paintVars(); show("#cm");
@@ -163,11 +188,13 @@ async function build() {
   const t = tpl(), l = Number($("#cl").value), name = $("#cn").value.trim(), p = paramsNow();
   if (!name) throw new Error("Name the campaign."); if (!l) throw new Error("Pick a contact list."); if (!t) throw new Error("Pick an approved template.");
   if (p.some((x) => x.kind === "text" && !x.value)) throw new Error("Fill in every variable.");
-  return { name, listId: l, template: t.name, lang: t.language, category: t.category, body: t.body, params: p };
+  if (headerType() && !media) throw new Error(`Attach the ${headerType()} this template needs.`);
+  return { name, listId: l, template: t.name, lang: t.language, category: t.category, body: t.body, params: p, headerType: headerType(), media };
 }
 $("#tsend").onclick = async () => {
   $("#cerr").textContent = ""; const t = tpl(); if (!t) { $("#cerr").textContent = "Pick a template first."; return; }
-  try { await send("POST", "/campaigns/test", { phone: $("#tp").value, template: t.name, lang: t.language, body: t.body, params: paramsNow() }); toast("Test sent. Check your phone and the Inbox."); } catch (x) { $("#cerr").textContent = x.message; }
+  if (headerType() && !media) { $("#cerr").textContent = `Attach the ${headerType()} first.`; return; }
+  try { await send("POST", "/campaigns/test", { phone: $("#tp").value, template: t.name, lang: t.language, body: t.body, params: paramsNow(), headerType: headerType(), media }); toast("Test sent. Check your phone and the Inbox."); } catch (x) { $("#cerr").textContent = x.message; }
 };
 let draftBody = null;
 $("#review").onclick = async () => {
@@ -177,7 +204,7 @@ $("#review").onclick = async () => {
     draftBody.id = r.id; const cost = n * (RATE[draftBody.category] ?? 0.07);
     if (!n) { $("#cerr").textContent = "No one in this list can receive messages (none opted in)."; return; }
     $("#rev").hidden = false; $("#rev").innerHTML = `<b>Ready to send ${n.toLocaleString()} ${n === 1 ? "message" : "messages"}</b>
-      <div class="muted small" style="margin-top:4px">Template ${esc(draftBody.template)} (${esc(draftBody.category.toLowerCase())})${s.skipped ? ` · ${s.skipped} skipped: opted out or no opt-in on file` : ""}.</div>
+      <div class="muted small" style="margin-top:4px">Template ${esc(draftBody.template)} (${esc(draftBody.category.toLowerCase())})${draftBody.media ? ` · with ${esc(draftBody.media.type)} ${esc(draftBody.media.name)}` : ""}${s.skipped ? ` · ${s.skipped} skipped: opted out or no opt-in on file` : ""}.</div>
       <div style="margin-top:8px">Rough cost: <b>about $${cost < 1 ? cost.toFixed(2) : Math.round(cost).toLocaleString()}</b> <span class="muted small">(an estimate; Meta bills per delivered message, check its rate card)</span></div>
       <div class="muted small" style="margin-top:6px">Messages go out at about 4 a second. You can pause or cancel at any time.</div>`;
     $("#review").hidden = true; $("#go").hidden = false;
@@ -247,7 +274,7 @@ $("#st3b").onclick = () => newCampaign();
 function steps() {
   const ready = lists.reduce((a, l) => a + l.opted_in, 0), ok = tpls.filter((t) => t.status === "APPROVED").length;
   const set = (n, done, t) => { $("#st" + n).classList.toggle("done", done); $("#st" + n + "t").textContent = t; };
-  set(1, lists.length > 0, lists.length ? `${lists.length} ${lists.length === 1 ? "list" : "lists"}, ${ready.toLocaleString()} people can receive messages.` : "Paste numbers or load a CSV file.");
+  set(1, lists.length > 0, lists.length ? `${lists.length} ${lists.length === 1 ? "list" : "lists"}, ${ready.toLocaleString()} ${ready === 1 ? "person" : "people"} can receive messages.` : "Paste numbers or load a CSV file.");
   set(2, ok > 0, ok ? `${ok} approved ${ok === 1 ? "template" : "templates"} ready to use.` : "Meta must approve a template before you can send it.");
   set(3, camps.length > 0, camps.length ? `${camps.length} ${camps.length === 1 ? "campaign" : "campaigns"} so far.` : lists.length && ok ? "You are ready to send." : "Needs a list and an approved template.");
   $("#st1b").className = "btn" + (lists.length ? " ghost" : ""); $("#st2b").className = "btn" + (lists.length && !ok ? "" : " ghost"); $("#st3b").className = "btn" + (lists.length && ok ? "" : " ghost");
@@ -268,7 +295,7 @@ $("#lBox").addEventListener("click", async (e) => {
 /* ---- templates ---- */
 async function loadTpls() {
   try { tpls = await api("/templates"); } catch (e) { tpls = []; $("#tBox").innerHTML = `<div class="empty"><b>Could not load templates</b>${esc(e.message)}</div>`; throw e; }
-  $("#tBox").innerHTML = tpls.length ? `<table class="tbl"><thead><tr><th>Template</th><th>Status</th><th class="hide-m">Type</th><th class="hide-m">Message</th></tr></thead><tbody>${tpls.map((t) => `<tr><td><b>${esc(t.name)}</b><div class="muted small">${esc(t.language)}</div></td><td><span class="chip ${t.status === "APPROVED" ? "dark" : t.status === "REJECTED" ? "hot" : ""}">${esc(t.status.toLowerCase())}</span></td><td class="hide-m">${esc(t.category.toLowerCase())}</td><td class="hide-m small" style="max-width:380px">${esc(t.body)}${t.hasMedia ? ' <span class="muted">(has media, not usable here)</span>' : ""}</td></tr>`).join("")}</tbody></table>` : '<div class="empty"><b>No templates yet</b>Create one and Meta will review it.</div>';
+  $("#tBox").innerHTML = tpls.length ? `<table class="tbl"><thead><tr><th>Template</th><th>Status</th><th class="hide-m">Type</th><th class="hide-m">Message</th></tr></thead><tbody>${tpls.map((t) => `<tr><td><b>${esc(t.name)}</b><div class="muted small">${esc(t.language)}</div></td><td><span class="chip ${t.status === "APPROVED" ? "dark" : t.status === "REJECTED" ? "hot" : ""}">${esc(t.status.toLowerCase())}</span></td><td class="hide-m">${esc(t.category.toLowerCase())}</td><td class="hide-m small" style="max-width:380px">${esc(t.body)}${t.hasMedia ? (MEDIA_TYPES.includes(t.header) ? ` <span class="muted">(${esc(t.header.toLowerCase())} attached when you send)</span>` : ' <span class="muted">(this header type is not supported here)</span>') : ""}</td></tr>`).join("")}</tbody></table>` : '<div class="empty"><b>No templates yet</b>Create one and Meta will review it.</div>';
   steps();
 }
 $("#tRef").onclick = () => loadTpls().catch((e) => toast(e.message));
