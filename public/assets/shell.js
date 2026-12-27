@@ -64,6 +64,19 @@
     $("#meBtn .av").textContent = initials(me.name); $("#meNameR").textContent = me.name; $("#meRoleR").textContent = admin ? "Admin" : "Employee"; $("#meName").textContent = me.name; $("#meRole").textContent = (admin ? "Admin" : "Employee") + " · " + me.username;
     me.status = st; return me;
   }
-  window.desk = { $, esc, api, send, toast, ago, clock, initials, title, boot };
+  // Turns "[Campaign: Eid offer] Hi Sara..." into a small tag plus plain text, and Meta's raw errors into one clear sentence.
+  const clean = (body) => {
+    let t = String(body ?? ""), tag = "", m;
+    if ((m = t.match(/^\[(Campaign(?: test)?): ([^\]]*)\]\s*/))) { tag = m[1] + " · " + m[2]; t = t.slice(m[0].length); }
+    else if ((m = t.match(/^\[template: ([^\]]*)\]$/))) { tag = "Template · " + m[1]; t = ""; }
+    if ((m = t.match(/^\[(image|video|document): ([^\]]*)\]\s*/))) { tag += (tag ? " · " : "") + m[1] + " " + m[2]; t = t.slice(m[0].length); }
+    return { tag, text: t };
+  };
+  const failWhy = (err) => {
+    const e = String(err || ""), code = (e.match(/^\s*(\d{5,6})\b/) || [])[1];
+    const map = { 131042: "WhatsApp could not charge the account. Check the payment method in Meta billing.", 131047: "More than 24 hours since the customer last wrote. Use an approved template instead.", 131026: "This number is not on WhatsApp or cannot receive messages.", 131049: "Meta held this marketing message back to protect the customer experience.", 130429: "Sending too fast. Try again in a moment.", 131030: "This number is not on the allowed test list." };
+    return { text: map[code] || e.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 140), full: e };
+  };
+  window.desk = { $, esc, api, send, toast, ago, clock, initials, title, boot, clean, failWhy };
   build();
 })();

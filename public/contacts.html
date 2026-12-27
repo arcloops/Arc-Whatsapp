@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Contacts · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=14"></head><body data-page="contacts" data-title="Contacts">
+<title>Contacts · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=18"></head><body data-page="contacts" data-title="Contacts">
 <main class="main" id="main"><div class="page">
   <div class="ctools">
     <input class="input" id="q" type="search" placeholder="Search name or number" aria-label="Search contacts">
@@ -24,7 +24,7 @@
   <label class="l" for="lp">WhatsApp number</label><input class="input" id="lp" inputmode="tel" placeholder="8801712345678" autocomplete="off">
   <div class="muted small" style="margin-top:6px">Country code first, digits only. You can message them once they write to you.</div>
   <div class="err" id="lerr" role="alert"></div><div class="row"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Add contact</button></div></form></div></div>
-<script src="/assets/shell.js?v=14"></script>
+<script src="/assets/shell.js?v=18"></script>
 <script>
 const { $, esc, api, send, toast, clock, initials, title, boot } = desk;
 const ST = [["new","New"],["contacted","Contacted"],["qualified","Qualified"],["won","Won"],["lost","Lost"]];
@@ -47,7 +47,7 @@ function render() {
     <td><div style="display:flex;gap:12px;align-items:center"><div class="avatar" style="width:38px;height:38px;font-size:12px">${esc(initials(title(c)))}</div><button class="link" style="text-align:left;color:var(--ink)" data-open="${esc(c.wa_id)}"><b>${esc(title(c))}</b><div class="muted small" style="font-weight:400">${c.name ? "+" + esc(c.wa_id) : "No name yet"}</div></button></div></td>
     <td><select class="select sm" data-f="lead_status" aria-label="Status for ${esc(title(c))}">${stOpts(c.lead_status)}</select></td>
     <td><select class="select sm" data-f="assignee_id" ${locked(c) ? "disabled" : ""} aria-label="Owner for ${esc(title(c))}">${tmOpts(c.assignee_id)}</select></td>
-    <td class="hide-m muted" style="max-width:260px">${c.last_at ? `<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.preview || "")}</div><div class="small">${clock(c.last_at)}</div>` : "No messages yet"}</td>
+    <td class="hide-m muted" style="max-width:260px">${c.last_at ? `<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc((desk.clean(c.preview).text || desk.clean(c.preview).tag))}</div><div class="small">${clock(c.last_at)}</div>` : "No messages yet"}</td>
     <td class="right">${c.last_at ? `<a class="link" href="/inbox?chat=${encodeURIComponent(c.wa_id)}">Open chat</a>` : ""}</td></tr>`).join("")}</tbody></table>`
     : `<div class="empty"><b>${leads.length ? "No contacts match" : "No contacts yet"}</b>${leads.length ? "Try clearing a filter." : "People who message your WhatsApp number appear here automatically. You can also add one by hand."}</div>`;
 }

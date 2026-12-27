@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Overview · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=14"></head><body data-page="overview" data-title="Overview">
+<title>Overview · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=18"></head><body data-page="overview" data-title="Overview">
 <main class="main" id="main"><div class="page">
   <div class="tiles" id="tiles"></div>
   <div class="two-col">
@@ -13,7 +13,7 @@
     <section class="card" id="setupC" hidden><div style="padding:16px 18px 6px"><h2 class="h2">Get set up</h2></div><ol class="steps" id="setup"></ol></section>
   </div>
 </div></main>
-<script src="/assets/shell.js?v=14"></script>
+<script src="/assets/shell.js?v=18"></script>
 <script>
 const { $, esc, api, boot, clock, initials, title } = desk;
 (async () => {
@@ -28,7 +28,7 @@ const { $, esc, api, boot, clock, initials, title } = desk;
     const on = me.status.ai.key && me.status.ai.mode !== "off";
     $("#aiState").textContent = !me.status.ai.key ? "Not connected: the server has no Anthropic key yet." : ({ off: "Off. Chats are answered by your team only.", suggest: "Suggesting replies. Your team approves each one.", auto: "Replying on its own, and handing hard questions to a person." })[me.status.ai.mode];
     $("#aiKv").innerHTML = [["Replied by itself", o.ai.replied], ["Drafts for approval", o.ai.drafted], ["Handed to a person", o.ai.handoff]].map(([k, v]) => `<dt>${k}</dt><dd class="right"><b>${v}</b></dd>`).join("");
-    $("#recent").innerHTML = o.recent.length ? o.recent.map((c) => `<a class="list-row" href="/inbox?chat=${encodeURIComponent(c.wa_id)}"><div class="avatar">${esc(initials(title(c)))}<span class="ch">WA</span></div><div class="t"><b>${esc(title(c))}</b><span>${esc(c.preview || "")}</span></div>${c.needs_human ? '<span class="chip hot dot">Needs a person</span>' : c.conv_status === "resolved" ? '<span class="chip dark dot">Resolved</span>' : ""}<span class="muted small">${clock(c.last_at)}</span></a>`).join("")
+    $("#recent").innerHTML = o.recent.length ? o.recent.map((c) => `<a class="list-row" href="/inbox?chat=${encodeURIComponent(c.wa_id)}"><div class="avatar">${esc(initials(title(c)))}</div><div class="t"><b>${esc(title(c))}</b><span>${esc((desk.clean(c.preview).text || desk.clean(c.preview).tag))}</span></div>${c.needs_human ? '<span class="chip hot dot">Needs a person</span>' : c.conv_status === "resolved" ? '<span class="chip dark dot">Resolved</span>' : ""}<span class="muted small">${clock(c.last_at)}</span></a>`).join("")
       : '<div class="empty"><b>No conversations yet</b>When a customer writes to your WhatsApp number, it appears here.</div>';
     if (admin) {
       const steps = [["Connect WhatsApp", me.status.connected, "/settings", "Check"], ["Receive a first customer message", o.recent.length > 0, "/settings", "How to test"],

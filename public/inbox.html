@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inbox · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=14"></head>
+<title>Inbox · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=18"></head>
 <body data-page="inbox" data-title="Inbox">
 <main class="main" id="main" style="overflow:hidden">
   <div class="inbox" id="inbox">
@@ -16,7 +16,7 @@
     <aside class="dpanel" id="dpanel" aria-label="Details"></aside>
   </div>
 </main>
-<script src="/assets/shell.js?v=14"></script>
+<script src="/assets/shell.js?v=18"></script>
 <script>
 const { $, esc, api, send, toast, clock, initials, title, boot } = desk;
 let me, contacts = [], team = [], cur = null, msgs = [], tab = "all", mode = "reply", details = false, sig = "", lsig = "";
@@ -32,12 +32,14 @@ function fileHtml(x) {
   return `<a class="link" href="${u}" target="_blank" rel="noopener">Open ${esc(x.media_name || "file")}</a><br>`;
 }
 const bodyHtml = (x) => (x.media_key && /^\[(image|audio|video|document|sticker)(: [^\]]*)?\]$/.test(x.body) ? "" : esc(x.body));
+const tagHtml = (b) => { const k = desk.clean(b); return (k.tag ? `<span class="tag">${esc(k.tag)}</span>` : "") + esc(k.text); };
+const previewText = (b) => { const k = desk.clean(b); return k.text || k.tag; };
 function chipsFor(c) {
   if (c.conv_status === "resolved") return '<span class="chip dark dot">Resolved</span>';
   if (c.needs_human) return '<span class="chip hot dot">Needs a person</span>';
   if (c.ai_draft) return '<span class="chip">Draft ready</span>';
   if (c.last_by === "ai") return '<span class="chip">AI replied</span>';
-  return c.assignee_id == null ? '<span class="chip">Unassigned</span>' : `<span class="chip">${esc(c.assignee_name)}</span>`;
+  return c.assignee_id == null ? "" : `<span class="chip">${esc(c.assignee_name)}</span>`;
 }
 function visible() {
   const q = $("#q").value.trim().toLowerCase(), f = $("#fstat").value;
@@ -63,9 +65,9 @@ function renderList() {
   const s = JSON.stringify([list.map((c) => [c.wa_id, c.last_at, c.unread, c.conv_status, c.needs_human, !!c.ai_draft, c.last_by, c.assignee_id, c.preview, c.name]), cur, tab]);
   renderSeg(); if (s === lsig) return; lsig = s;
   rows.innerHTML = list.length ? list.map((c) => `<div class="crow ${c.wa_id === cur ? "sel" : ""} ${c.unread ? "unread" : ""}" data-id="${esc(c.wa_id)}" role="button" tabindex="0">
-      <div class="avatar">${esc(initials(title(c)))}<span class="ch">WA</span></div>
+      <div class="avatar">${esc(initials(title(c)))}</div>
       <div class="t"><div class="l1"><span class="nm">${esc(title(c))}${c.unread ? `<span class="un">${c.unread}</span>` : ""}</span><span class="tm">${clock(c.last_at)}</span></div>
-      <div class="pv">${c.last_by === "agent" || c.last_by === "ai" ? "You: " : ""}${esc(c.preview || "")}</div>${chipsFor(c)}</div></div>`).join("")
+      <div class="pv">${c.last_by === "agent" || c.last_by === "ai" ? "You: " : ""}${esc(previewText(c.preview))}</div>${chipsFor(c)}</div></div>`).join("")
     : `<div class="empty"><b>${tab === "resolved" ? "Nothing resolved yet" : "No conversations here"}</b>${contacts.length ? "Try another tab or clear the filter." : "Customers who message your WhatsApp number show up here."}</div>`;
   rows.scrollTop = top;
 }
@@ -85,7 +87,7 @@ function openThread(id) {
   $("#inbox").classList.add("open");
   $("#thread").innerHTML = `
     <div class="thead">
-      <div class="who"><button class="btn ghost sm mback" id="back" aria-label="Back to list">‹</button><div class="avatar">${esc(initials(title(c)))}<span class="ch">WA</span></div>
+      <div class="who"><button class="btn ghost sm mback" id="back" aria-label="Back to list">‹</button><div class="avatar">${esc(initials(title(c)))}</div>
         <div style="min-width:0"><h2 id="hn"></h2><div class="muted small" id="hp"></div></div></div>
       <div class="acts"><button class="switch" id="aiSw" aria-pressed="false" title="Let the AI answer this chat"><span>AI</span><span class="tr"></span></button>
         <select class="select sm" id="asg" aria-label="Assign this chat"></select>
@@ -145,7 +147,7 @@ async function loadMsgs(scroll) {
     if (x.direction === "note") html += `<div class="note"><div class="who">Private note · ${x.by === "ai" ? "AI" : esc(x.by)} · ${t}</div><div class="bub">${esc(x.body)}</div></div>`;
     else if (x.direction === "in") html += `<div class="m in"><div class="who">${esc(title(byId(id) || { wa_id: id }))} · ${t}</div><div class="bub">${fileHtml(x)}${bodyHtml(x)}</div></div>`;
     else { const st = ({ sent: "Sent", delivered: "Delivered", read: "Read", failed: "Not delivered" })[x.status] || "";
-      html += `<div class="m out ${x.by === "ai" ? "ai" : ""}"><div class="who">${x.by === "ai" ? "AI assistant" : "Team"} · ${t}</div><div class="bub">${esc(x.body)}</div><div class="st">${st}</div>${x.error ? `<div class="why">Reason: ${esc(x.error)}</div>` : ""}</div>`; }
+      html += `<div class="m out ${x.by === "ai" ? "ai" : ""}"><div class="who">${x.by === "ai" ? "AI assistant" : "Team"} · ${t}</div><div class="bub">${tagHtml(x.body)}</div><div class="st">${st}</div>${x.error ? `<div class="why" title="${esc(desk.failWhy(x.error).full)}">${esc(desk.failWhy(x.error).text)}</div>` : ""}</div>`; }
   }
   box.innerHTML = html || '<div class="empty">No messages yet.</div>';
   if (scroll || near) box.scrollTop = box.scrollHeight;

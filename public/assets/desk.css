@@ -396,3 +396,137 @@ dl.kv dt { background: var(--quiet); }
 .mimg { display: block; max-width: min(260px, 100%); max-height: 320px; margin-bottom: 6px; border: 1px solid var(--border); }
 .mvid { display: block; max-width: min(280px, 100%); margin-bottom: 6px; }
 .maud { display: block; width: min(250px, 100%); margin-bottom: 6px; }
+
+/* ===== v6 calm pass: more space, fewer borders, one consistent look ===== */
+:root { --top: 60px; --hair: rgba(217, 217, 217, .65); }
+* { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+body { font-size: 14.5px; line-height: 1.55; }
+.btn, .crow, .rail a.ni, .tabs button, .mode, .drop { transition: background-color .15s, border-color .15s, color .15s; }
+
+/* top bar and status */
+.top { border-bottom: 1px solid var(--hair); padding: 0 24px; }
+.top .logo { width: 118px; margin-right: 18px; }
+.top h1 { font-size: 17px; font-weight: 600; padding-left: 18px; }
+.pill { border: 0; background: none; height: 32px; padding: 0 10px; font-size: 13px; color: var(--muted); font-weight: 500; }
+.pill:hover { background: var(--quiet); }
+.pill.on { color: var(--charcoal); }
+
+/* sidebar */
+.rail { border-right: 1px solid var(--hair); }
+.rail a.ni { color: var(--muted); }
+.rail a.ni:hover { background: var(--quiet); color: var(--charcoal); }
+.rail a.ni.on { color: var(--charcoal); }
+.rail svg { stroke-width: 1.6; }
+
+/* pages */
+.page { max-width: 1120px; padding: 32px 36px 72px; gap: 24px; }
+.page.narrow { max-width: 840px; margin-left: 0; margin-right: auto; }
+@media (max-width: 760px) { .page { padding: 20px 16px 48px; gap: 18px; } .top { padding: 0 14px; } }
+
+/* buttons and fields */
+.btn { height: 40px; padding: 0 18px; font-size: 14px; }
+.btn.sm, .btn.ghost.sm { height: 34px; padding: 0 14px; font-size: 13px; }
+.btn.ghost { border-color: var(--border); background: var(--white); }
+.input, .select, textarea.input { height: 42px; border-color: var(--border); }
+textarea.input { height: auto; padding-top: 10px; padding-bottom: 10px; }
+.l { font-size: 13px; font-weight: 500; color: var(--charcoal); margin: 14px 0 6px; display: block; }
+.chip { height: 22px; padding: 0 8px; background: none; font-size: 12px; }
+.chip.dark { background: none; }
+
+/* cards, tiles, tables */
+.card { border: 1px solid var(--hair); }
+.tile { border: 1px solid var(--hair); padding: 20px 22px; }
+.tile::before { display: none; }
+.tile .k { font-size: 13px; }
+.tile .v { font-size: 34px; font-weight: 600; margin: 2px 0 0; }
+.tile .s { font-size: 13px; }
+a.tile:hover { border-color: var(--charcoal); }
+.tbl th { background: none; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--gray); padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.tbl td { padding: 14px 16px; border-bottom: 1px solid var(--hair); }
+.tbl tbody tr:hover td { background: var(--quiet); }
+dl.kv dt { background: none; padding: 14px 20px; border-bottom: 1px solid var(--hair); }
+dl.kv dd { padding: 14px 20px; border-bottom: 1px solid var(--hair); }
+.list-row { padding: 14px 20px; border-bottom-color: var(--hair); }
+.steps li { padding: 14px 20px; border-bottom-color: var(--hair); }
+.empty { padding: 48px 20px; }
+
+/* tabs: one underline style everywhere */
+.tabs { gap: 24px; border-bottom: 1px solid var(--border); }
+.tabs button { padding: 12px 2px; font-weight: 500; }
+.tabs button.on { font-weight: 600; border-bottom: 2px solid var(--charcoal); }
+
+/* notes and modals */
+.warnbar { background: var(--quiet); border: 0; border-left: 2px solid var(--charcoal); padding: 12px 16px; font-size: 13.5px; }
+.warnbar b::before { content: none; }
+.back { background: rgba(56, 57, 59, .4); }
+.modal { padding: 28px; border: 0; }
+.modal h2 { font-size: 20px; margin-bottom: 6px; }
+.modal .row { margin-top: 24px; }
+.step { padding: 20px; border-color: var(--hair); }
+
+/* avatars: WhatsApp only, so no badge needed */
+.avatar { width: 40px; height: 40px; background: var(--quiet); border: 0; font-size: 13px; font-weight: 600; }
+.avatar .ch { display: none; }
+
+/* inbox list */
+.ilist { background: var(--white); border-right: 1px solid var(--hair); }
+.ilist .tools { padding: 16px 18px 6px; gap: 12px; }
+.seg { background: none; padding: 0; gap: 18px; border: 0; border-bottom: 1px solid var(--border); }
+.seg button { flex: none; padding: 8px 0; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; font-size: 13.5px; background: none; }
+.seg button.on { background: none; border: 0; border-bottom: 2px solid var(--charcoal); color: var(--charcoal); font-weight: 600; padding: 8px 0; }
+.seg button b { font-weight: 500; color: var(--gray); }
+.crow { padding: 14px 18px; border-bottom: 1px solid var(--hair); gap: 14px; align-items: flex-start; }
+.crow.sel, .crow:hover { background: var(--quiet); }
+.crow.sel::before { width: 2px; }
+.crow .nm { font-weight: 600; }
+.crow.unread .nm { font-weight: 700; }
+.crow .pv { margin: 2px 0 0; font-size: 13.5px; }
+.crow .tm { font-size: 12px; color: var(--gray); }
+.crow .un { background: var(--charcoal); min-width: 16px; height: 16px; font-size: 10px; margin-left: 8px; }
+.crow .chip { margin-top: 8px; }
+
+/* conversation */
+.thread { background: var(--white); }
+.thead { padding: 16px 28px; gap: 12px; border-bottom: 1px solid var(--hair); }
+.thead .who h2 { font-size: 18px; font-weight: 600; }
+.win { background: none; border-bottom: 1px solid var(--hair); color: var(--muted); font-size: 13px; padding: 9px 28px; }
+.win b { color: var(--charcoal); font-weight: 600; }
+.win.closed { background: var(--quiet); color: var(--charcoal); border-bottom: 1px solid var(--hair); }
+.msgs { padding: 24px 28px; gap: 4px; }
+.day { background: none; border: 0; color: var(--gray); font-size: 12px; margin: 14px 0 6px; }
+.m { max-width: 70%; margin-top: 10px; gap: 4px; }
+.m .who { font-size: 12px; color: var(--gray); }
+.m .bub { border: 0; padding: 10px 14px; font-size: 14.5px; overflow-wrap: anywhere; }
+.m.in .bub { background: var(--quiet); }
+.m.out .bub { background: var(--charcoal); color: var(--white); }
+.m.out.ai .bub { background: var(--white); color: var(--charcoal); box-shadow: inset 0 0 0 1px var(--charcoal); }
+.m .tag { display: block; font-size: 12px; opacity: .7; margin-bottom: 2px; }
+.m .tag:last-child { margin-bottom: 0; opacity: 1; }
+.m .st { font-size: 11.5px; color: var(--gray); }
+.m .why { font-size: 12px; color: var(--muted); font-weight: 400; max-width: 340px; text-align: right; overflow-wrap: anywhere; line-height: 1.4; }
+.note { border: 0; background: var(--quiet); width: min(560px, 92%); text-align: left; padding: 10px 14px; }
+.note .who { color: var(--gray); }
+.composer { padding: 14px 28px 20px; border-top: 1px solid var(--hair); }
+.composer .ctabs button { padding: 6px 2px; margin-right: 14px; font-weight: 500; }
+.composer .ctabs button.on { background: none; border-bottom: 2px solid var(--charcoal); font-weight: 600; color: var(--charcoal); }
+.composer textarea { min-height: 72px; }
+.sugg { border: 0; border-left: 2px solid var(--charcoal); }
+.dpanel { border-left: 1px solid var(--hair); padding: 22px; }
+.empty-thread b { font-size: 20px; }
+
+/* campaigns, AI, settings details */
+.mode { padding: 18px; border-color: var(--hair); }
+.mode:hover { border-color: var(--charcoal); }
+.mode.on { outline: 1px solid var(--charcoal); border-color: var(--charcoal); }
+.pagehead h2 { font-size: 24px; font-weight: 600; }
+.step .n { width: 24px; height: 24px; font-size: 12px; }
+.drop { border-color: var(--border); }
+.pvtbl th { background: none; text-transform: uppercase; font-size: 11px; letter-spacing: .06em; color: var(--gray); }
+
+@media (max-width: 760px) {
+  .thead { padding: 12px 16px; } .win { padding: 8px 16px; } .msgs { padding: 16px; } .composer { padding: 12px 16px 16px; }
+  .m { max-width: 86%; } .tile .v { font-size: 28px; } .modal { padding: 20px 18px; }
+  .crow { padding: 14px 16px; }
+}
+.tbl td:first-child .link, .tbl td:first-child a, .tbl td:first-child button { text-decoration: none; }
+.tbl td:first-child .link:hover, .tbl td:first-child button:hover b { text-decoration: underline; text-underline-offset: 3px; }
