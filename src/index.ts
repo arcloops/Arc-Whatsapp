@@ -2,7 +2,8 @@ import express from "express";
 import crypto from "node:crypto";
 import { config } from "./config.js";
 import * as db from "./db.js";
-import { sendTemplate, graphGet, sendText, markAsRead } from "./whatsapp.js";
+import { sendTemplate, graphGet, graphPost, sendText, markAsRead } from "./whatsapp.js";
+import { startCampaignWorker, paramValues, render, type Param } from "./campaigns.js";
 import { aiReply, aiSettings } from "./ai.js";
 import { fetchSiteText } from "./site.js";
 import { checkCredentials, readSession, startSession, endSession, tooManyAttempts, recordFailure, clearFailures } from "./session.js";
@@ -85,6 +86,11 @@ async function storeWebhook(body: any): Promise<string[]> {
         });
         if (!fresh) continue; // Meta retried a message we already have
         markAsRead(m.id);
+        if (kind === "text" && /^\s*(stop|stop all|unsubscribe|opt[- ]?out)\s*[.!]?\s*$/i.test(text)) {
+          await db.setOptIn(m.from, -1, "Customer replied STOP"); // never message them again in campaigns
+          continue;
+        }
+        if (kind === "text" && /^\s*(start|subscribe)\s*[.!]?\s*$/i.test(text)) await db.setOptIn(m.from, 1, "Customer replied START");
         if (kind === "text") toAnswer.add(m.from); // answerWithAi checks the AI mode and the chat switch
       }
     }
@@ -221,6 +227,115 @@ app.post("/api/contacts/:wa/draft", async (req, res) => {
   await db.updateLead(req.params.wa, { ai_draft: r.text });
   await db.logAi({ wa_id: req.params.wa, action: "drafted", input: r.input, output: r.text ?? "" });
   res.json({ text: r.text });
+});
+
+// ---- Bulk contacts, templates and campaigns (admins) ------------------------------
+const MAX_IMPORT = 5000;
+function normalisePhone(raw: string, cc: string): string | null {
+  let d = String(raw ?? "").replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  else if (d.startsWith("0")) d = cc + d.slice(1);
+  return d.length >= 8 && d.length <= 15 ? d : null;
+}
+app.post("/api/lists/import", adminOnly, async (req, res) => {
+  const b = req.body ?? {};
+  const rows: { phone?: string; name?: string }[] = Array.isArray(b.rows) ? b.rows : [];
+  const listName = String(b.list ?? "").trim().slice(0, 80);
+  const cc = String(b.country ?? "880").replace(/\D/g, "") || "880";
+  if (b.consent !== true) return res.status(400).json({ error: "Confirm that these people agreed to receive WhatsApp messages from you." });
+  if (!listName) return res.status(400).json({ error: "Name the list." });
+  if (!rows.length) return res.status(400).json({ error: "No rows to import." });
+  if (rows.length > MAX_IMPORT) return res.status(400).json({ error: `Import up to ${MAX_IMPORT.toLocaleString()} numbers at a time.` });
+  const seen = new Map<string, string>(); let invalid = 0, duplicates = 0; const badSamples: string[] = [];
+  for (const r of rows) {
+    const wa = normalisePhone(String(r.phone ?? ""), cc);
+    if (!wa) { invalid++; if (badSamples.length < 5) badSamples.push(String(r.phone ?? "").slice(0, 30)); continue; }
+    if (seen.has(wa)) { duplicates++; if (!seen.get(wa) && r.name) seen.set(wa, String(r.name).trim().slice(0, 80)); continue; }
+    seen.set(wa, String(r.name ?? "").trim().slice(0, 80));
+  }
+  if (!seen.size) return res.status(400).json({ error: "No valid phone numbers found.", invalid, badSamples });
+  const out = await db.importContacts([...seen].map(([wa, name]) => ({ wa, name })), listName, whoOf(req).name, `Bulk upload "${listName}" confirmed by ${whoOf(req).name}`);
+  res.json({ ...out, invalid, duplicates, badSamples });
+});
+app.get("/api/lists", adminOnly, async (_req, res) => res.json(await db.listLists()));
+app.delete("/api/lists/:id", adminOnly, async (req, res) => { await db.deleteList(Number(req.params.id)); res.json({ ok: true }); });
+
+app.get("/api/templates", adminOnly, async (_req, res) => {
+  if (!config.token || !config.wabaId) return res.status(409).json({ error: "Set WHATSAPP_BUSINESS_ACCOUNT_ID on the server to load templates." });
+  try {
+    const r = await graphGet(`${config.wabaId}/message_templates?fields=name,language,status,category,components&limit=100`);
+    res.json((r.data ?? []).map((t: any) => ({
+      name: t.name, language: t.language, status: t.status, category: t.category,
+      body: t.components?.find((c: any) => c.type === "BODY")?.text ?? "",
+      hasMedia: !!t.components?.some((c: any) => c.type === "HEADER" && c.format && c.format !== "TEXT"),
+      hasButtonsWithVars: !!t.components?.some((c: any) => c.type === "BUTTONS" && JSON.stringify(c).includes("{{")),
+    })));
+  } catch (e: any) { res.status(502).json({ error: e.message }); }
+});
+app.post("/api/templates", adminOnly, async (req, res) => {
+  const b = req.body ?? {};
+  const name = String(b.name ?? "").trim().toLowerCase(), body = String(b.body ?? "").trim();
+  const category = b.category === "UTILITY" ? "UTILITY" : "MARKETING";
+  const language = ["en_US", "en", "bn"].includes(b.language) ? b.language : "en_US";
+  if (!/^[a-z0-9_]{3,60}$/.test(name)) return res.status(400).json({ error: "Name: 3 to 60 lowercase letters, numbers or underscores." });
+  if (body.length < 5 || body.length > 1024) return res.status(400).json({ error: "The message must be 5 to 1,024 characters." });
+  const vars = [...body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
+  if (vars.some((n, i) => n !== i + 1)) return res.status(400).json({ error: "Number the variables in order: {{1}}, {{2}}, …" });
+  const examples: string[] = Array.isArray(b.examples) ? b.examples.map((x: unknown) => String(x ?? "").trim()) : [];
+  if (vars.length && (examples.length < vars.length || examples.slice(0, vars.length).some((x) => !x))) return res.status(400).json({ error: "Give an example value for each variable. Meta needs them to review the template." });
+  if (!config.token || !config.wabaId) return res.status(409).json({ error: "Set WHATSAPP_BUSINESS_ACCOUNT_ID on the server first." });
+  try {
+    const comp: any = { type: "BODY", text: body };
+    if (vars.length) comp.example = { body_text: [examples.slice(0, vars.length)] };
+    const r = await graphPost(`${config.wabaId}/message_templates`, { name, language, category, components: [comp] });
+    res.json({ ok: true, id: r.id, status: r.status });
+  } catch (e: any) { res.status(422).json({ error: e.message }); }
+});
+
+const cleanParams = (p: unknown): Param[] | null => {
+  if (!Array.isArray(p) || p.length > 10) return null;
+  return p.map((x: any) => ({ kind: x?.kind === "name" ? "name" : "text", value: String(x?.value ?? "").trim().slice(0, 200) }) as Param);
+};
+app.get("/api/campaigns", adminOnly, async (_req, res) => res.json(await db.listCampaigns()));
+app.post("/api/campaigns/test", adminOnly, async (req, res) => {
+  const b = req.body ?? {}, phone = String(b.phone ?? "").replace(/\D/g, ""), params = cleanParams(b.params);
+  if (phone.length < 8 || phone.length > 15) return res.status(400).json({ error: "Enter the test number with country code." });
+  if (!params || !/^[a-z0-9_]{1,512}$/.test(String(b.template ?? ""))) return res.status(400).json({ error: "Pick a template first." });
+  try {
+    const vals = paramValues(params, "Test");
+    const id = await sendTemplate(phone, b.template, String(b.lang ?? "en_US"), vals);
+    await db.createLead(phone, "");
+    await db.saveOutbound({ id, wa_id: phone, body: `[Campaign test: ${b.template}] ${render(String(b.body ?? ""), vals)}`, by: "agent", at: Date.now() });
+    res.json({ ok: true });
+  } catch (e: any) { res.status(502).json({ error: e.message }); }
+});
+app.post("/api/campaigns", adminOnly, async (req, res) => {
+  const b = req.body ?? {}, params = cleanParams(b.params), name = String(b.name ?? "").trim().slice(0, 100);
+  const body = String(b.body ?? ""), n = new Set([...body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => m[1])).size;
+  if (!name) return res.status(400).json({ error: "Name the campaign." });
+  if (!/^[a-z0-9_]{1,512}$/.test(String(b.template ?? ""))) return res.status(400).json({ error: "Pick an approved template." });
+  if (!params || params.length !== n) return res.status(400).json({ error: "Fill in every variable of the template." });
+  if (params.some((p) => p.kind === "text" && !p.value)) return res.status(400).json({ error: "A variable is empty." });
+  if (!Number.isInteger(Number(b.listId))) return res.status(400).json({ error: "Pick a contact list." });
+  const id = await db.createCampaign({ name, template: b.template, lang: String(b.lang ?? "en_US").slice(0, 10), category: String(b.category ?? ""), body, params, listId: Number(b.listId), by: whoOf(req).name });
+  res.json({ id, stats: await db.campaignStats(id) });
+});
+app.get("/api/campaigns/:id", adminOnly, async (req, res) => {
+  const c = await db.getCampaign(Number(req.params.id)); if (!c) return res.status(404).json({ error: "Campaign not found." });
+  res.json({ ...c, stats: await db.campaignStats(c.id), problems: await db.campaignProblems(c.id) });
+});
+app.post("/api/campaigns/:id/:action", adminOnly, async (req, res) => {
+  const id = Number(req.params.id), c = await db.getCampaign(id), a = req.params.action;
+  if (!c) return res.status(404).json({ error: "Campaign not found." });
+  if (a === "start" || a === "resume") {
+    if (!["draft", "paused"].includes(c.status)) return res.status(409).json({ error: `This campaign is ${c.status}.` });
+    if (req.body?.confirm !== true) return res.status(400).json({ error: "Confirm the send first." });
+    if (!config.token || !config.phoneNumberId) return res.status(409).json({ error: "WhatsApp is not connected." });
+    await db.setCampaign(id, "sending");
+  } else if (a === "pause") { if (c.status === "sending") await db.setCampaign(id, "paused", "Paused by " + whoOf(req).name); }
+  else if (a === "cancel") { if (["draft", "sending", "paused"].includes(c.status)) await db.setCampaign(id, "cancelled"); }
+  else return res.status(404).json({ error: "Unknown action." });
+  res.json({ ok: true });
 });
 
 // ---- AI knowledge and settings (admins) -----------------------------------------
@@ -423,6 +538,7 @@ app.get("/", requirePage, page("overview"));
 app.get("/inbox", requirePage, page("inbox"));
 app.get("/contacts", requirePage, page("contacts"));
 app.get("/leads", requirePage, (_req, res) => res.redirect("/contacts"));
+app.get("/campaigns", requirePage, page("campaigns"));
 app.get("/ai", requirePage, page("ai"));
 app.get("/team", requirePage, page("team"));
 app.get("/settings", requirePage, page("settings"));
@@ -437,5 +553,5 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
   if (!res.headersSent) res.status(500).json({ error: "Something went wrong on the server." });
 });
 
-db.initDb().then(() => app.listen(config.port, () => console.log(`WhatsApp desk on :${config.port}`)))
+db.initDb().then(() => { startCampaignWorker(); return app.listen(config.port, () => console.log(`WhatsApp desk on :${config.port}`)); })
   .catch((e) => { console.error("Database start failed:", e.message); process.exit(1); });

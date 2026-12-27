@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=4"></head>
+<body data-page="campaigns" data-title="Campaigns">
+<main class="main" id="main"><div class="page">
+  <div id="denied" hidden class="card pad"><b>Only admins can run campaigns.</b><p class="muted">Ask an admin to send messages to a list.</p></div>
+  <div id="body" hidden style="display:none;flex-direction:column;gap:16px">
+    <div class="warnbar"><b>Rules WhatsApp enforces.</b> Messages you start must use a Meta-approved template, and only go to people who agreed to hear from you. Anyone who replies STOP is removed automatically. A new number can reach about 250 different people a day until Meta raises the limit.</div>
+    <div class="tabs" id="tabs" role="tablist"><button class="on" data-t="camp">Campaigns</button><button data-t="lists">Contact lists</button><button data-t="tpl">Templates</button></div>
+
+    <section id="camp" style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><span class="muted" id="cSub"></span><button class="btn" id="newC">New campaign</button></div>
+      <div class="card scroll-x" id="cBox"></div>
+    </section>
+
+    <section id="lists" style="display:none;flex-direction:column;gap:14px">
+      <div class="card pad">
+        <h2 class="h2">Import contacts in bulk</h2>
+        <p class="muted">Paste numbers, one per line, with an optional name: <code>01712345678, Rahim</code>. Or load a CSV file with a phone column and an optional name column. Up to 5,000 at a time.</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr 140px;gap:12px;margin-top:6px">
+          <div><label class="l" for="ln">List name</label><input class="input" id="ln" maxlength="80" placeholder="e.g. December customers"></div>
+          <div><label class="l" for="lf">Or load a file</label><input class="input" id="lf" type="file" accept=".csv,.txt,text/csv,text/plain" style="padding-top:8px"></div>
+          <div><label class="l" for="lcc">Country code</label><input class="input" id="lcc" value="880" inputmode="numeric"></div>
+        </div>
+        <label class="l" for="paste">Numbers</label>
+        <textarea class="input" id="paste" rows="7" placeholder="name,phone&#10;Rahim,01712345678&#10;Sara,+880 1812-345678"></textarea>
+        <div class="muted small" id="prev" style="margin-top:8px"></div>
+        <label style="display:flex;gap:10px;align-items:flex-start;margin-top:14px;cursor:pointer"><input type="checkbox" id="consent" style="margin-top:4px"><span><b>These people agreed to receive WhatsApp messages from us.</b><br><span class="muted small">Meta can restrict your number if you message people who did not opt in. Your name is saved as the person who confirmed it.</span></span></label>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:14px"><button class="btn" id="imp">Import contacts</button><span class="muted small" id="impMsg"></span></div>
+        <div class="err" id="impErr" role="alert"></div>
+      </div>
+      <div class="card scroll-x" id="lBox"></div>
+    </section>
+
+    <section id="tpl" style="display:none;flex-direction:column;gap:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span class="muted">Templates are the only messages WhatsApp lets you start. Meta reviews each new one, usually within minutes to a day.</span><span><button class="btn ghost" id="tRef">Refresh</button> <button class="btn" id="tNew">Create template</button></span></div>
+      <div class="card scroll-x" id="tBox"></div>
+    </section>
+  </div>
+</div></main>
+
+<div class="back" id="cm"><div class="modal" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="cmT">
+  <h2 id="cmT">New campaign</h2>
+  <label class="l" for="cn">Campaign name</label><input class="input" id="cn" maxlength="100" placeholder="e.g. Eid offer">
+  <label class="l" for="cl">Send to</label><select class="select" id="cl" style="width:100%"></select><div class="muted small" id="clH" style="margin-top:6px"></div>
+  <label class="l" for="ct">Template</label><select class="select" id="ct" style="width:100%"></select>
+  <div id="vars"></div>
+  <div class="card pad" style="margin-top:14px;background:var(--quiet)"><div class="muted small">Preview</div><div id="pv" style="white-space:pre-wrap;margin-top:4px">Pick a template to see the message.</div></div>
+  <label class="l" for="tp">Send a test first <span class="muted" style="font-weight:400">(your own number, counts as one message)</span></label>
+  <div style="display:flex;gap:8px"><input class="input" id="tp" inputmode="tel" placeholder="8801712345678"><button class="btn ghost" id="tsend">Send test</button></div>
+  <div class="err" id="cerr" role="alert"></div>
+  <div id="rev" hidden class="card pad" style="margin-top:12px;border-color:var(--charcoal)"></div>
+  <div class="row"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="review">Review and send</button><button class="btn" id="go" hidden>Send now</button></div>
+</div></div>
+
+<div class="back" id="dm"><div class="modal" style="max-width:720px" role="dialog" aria-modal="true" aria-labelledby="dT"><h2 id="dT"></h2><div class="muted" id="dS"></div><div id="dB"></div><div class="row" id="dA"></div></div></div>
+
+<div class="back" id="tm"><div class="modal" style="max-width:520px" role="dialog" aria-modal="true" aria-labelledby="tT"><h2 id="tT">Create a template</h2>
+  <label class="l" for="tn">Name</label><input class="input" id="tn" maxlength="60" placeholder="eid_offer_2026" autocapitalize="none">
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><label class="l" for="tc">Type</label><select class="select" id="tc" style="width:100%"><option value="MARKETING">Marketing (offers, news)</option><option value="UTILITY">Utility (orders, updates)</option></select></div>
+  <div><label class="l" for="tl">Language</label><select class="select" id="tl" style="width:100%"><option value="en_US">English (US)</option><option value="en">English</option><option value="bn">Bangla</option></select></div></div>
+  <label class="l" for="tb">Message</label><textarea class="input" id="tb" rows="5" maxlength="1024" placeholder="Hi {{1}}, our Eid sale starts today. Reply here to order."></textarea>
+  <div class="muted small" style="margin-top:6px">Use <code>{{1}}</code>, <code>{{2}}</code> for names or details that change per person.</div>
+  <div id="tex"></div><div class="err" id="terr" role="alert"></div>
+  <div class="row"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="tsub">Submit to Meta for review</button></div></div></div>
+
+<script src="/assets/shell.js?v=4"></script>
+<script>
+const { $, esc, api, send, toast, ago } = desk;
+const RATE = { MARKETING: 0.07, UTILITY: 0.004, AUTHENTICATION: 0.004 };
+let lists = [], tpls = [], camps = [], tab = "camp", openId = null, parsed = [];
+const chipFor = { draft: "", sending: "dark dot", paused: "hot dot", done: "dark", cancelled: "" };
+const show = (id) => $(id).classList.add("open"), hide = (id) => $(id).classList.remove("open");
+document.querySelectorAll(".back").forEach((m) => m.addEventListener("click", (e) => { if (e.target === m || e.target.closest("[data-close]")) { m.classList.remove("open"); if (m.id === "dm") openId = null; } }));
+
+function showTab(t) {
+  tab = t; document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
+  for (const id of ["camp", "lists", "tpl"]) $("#" + id).style.display = id === t ? "flex" : "none";
+  if (t === "tpl" && !tpls.length) loadTpls();
+}
+$("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b) showTab(b.dataset.t); });
+
+/* ---- campaigns ---- */
+async function loadCamps() {
+  camps = await api("/campaigns");
+  $("#cSub").textContent = camps.length ? camps.length + (camps.length === 1 ? " campaign" : " campaigns") : "";
+  $("#cBox").innerHTML = camps.length ? `<table class="tbl"><thead><tr><th>Campaign</th><th class="hide-m">List</th><th>Status</th><th>Sent</th><th class="hide-m">Delivered</th><th>Failed</th><th></th></tr></thead><tbody>${camps.map((c) => { const s = c.stats, sent = s.sent + s.failed; return `<tr>
+    <td><b>${esc(c.name)}</b><div class="muted small">${esc(c.template)} · ${ago(c.created_at)}</div></td><td class="hide-m">${esc(c.list_name || "Deleted list")}</td>
+    <td><span class="chip ${chipFor[c.status] || ""}">${c.status[0].toUpperCase() + c.status.slice(1)}</span></td>
+    <td>${sent} / ${s.total - s.skipped}</td><td class="hide-m">${s.delivered}</td><td>${s.failed + s.rejected ? "<b>" + (s.failed + s.rejected) + "</b>" : 0}</td><td class="right"><button class="link" data-view="${c.id}">Open</button></td></tr>`; }).join("")}</tbody></table>`
+    : '<div class="empty"><b>No campaigns yet</b>Import a contact list, pick an approved template and send.</div>';
+}
+$("#cBox").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) openDetail(Number(b.dataset.view)); });
+
+async function openDetail(id) {
+  openId = id; show("#dm"); await paintDetail();
+}
+async function paintDetail() {
+  if (!openId) return;
+  const c = await api("/campaigns/" + openId), s = c.stats, work = s.total - s.skipped, done = s.sent + s.failed;
+  $("#dT").textContent = c.name; $("#dS").textContent = `${c.template} · ${c.status}${c.pause_reason ? " · " + c.pause_reason : ""}`;
+  const tile = (k, v) => `<div class="tile" style="padding:10px 14px"><div class="k">${k}</div><div class="v" style="font-size:22px">${v}</div></div>`;
+  $("#dB").innerHTML = `<div style="margin:14px 0"><div style="height:8px;background:var(--quiet);border:1px solid var(--border)"><div style="height:100%;width:${work ? Math.round(done / work * 100) : 0}%;background:var(--charcoal)"></div></div><div class="muted small" style="margin-top:4px">${done} of ${work} processed</div></div>
+    <div class="tiles" style="grid-template-columns:repeat(3,1fr)">${tile("Waiting", s.queued)}${tile("Sent", s.sent)}${tile("Delivered", s.delivered)}${tile("Read", s.read)}${tile("Failed", s.failed + s.rejected)}${tile("Skipped", s.skipped)}</div>
+    ${c.problems.length ? `<h3 style="margin:16px 0 6px;font-size:14px">Not sent or not delivered</h3><div class="card scroll-x" style="max-height:220px;overflow:auto"><table class="tbl"><tbody>${c.problems.map((p) => `<tr><td>${esc(p.name || "+" + p.wa_id)}<div class="muted small">+${esc(p.wa_id)}</div></td><td><span class="chip">${esc(p.status)}</span></td><td class="small">${esc(p.error || "")}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
+  const a = [];
+  if (c.status === "sending") a.push('<button class="btn ghost" data-act="pause">Pause</button>');
+  if (c.status === "paused") a.push('<button class="btn" data-act="resume">Resume</button>');
+  if (["sending", "paused", "draft"].includes(c.status)) a.push('<button class="btn ghost" data-act="cancel">Cancel campaign</button>');
+  a.push('<button class="btn ghost" data-close>Close</button>'); $("#dA").innerHTML = a.join("");
+}
+$("#dA").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-act]"); if (!b) return;
+  if (b.dataset.act === "cancel" && !confirm("Cancel this campaign? Messages not yet sent will not be sent.")) return;
+  try { await send("POST", `/campaigns/${openId}/${b.dataset.act}`, { confirm: true }); await paintDetail(); loadCamps(); } catch (x) { toast(x.message); }
+});
+setInterval(() => { if (openId && !document.hidden) paintDetail().catch(() => {}); if (tab === "camp" && !document.hidden && !$("#cm").classList.contains("open")) loadCamps().catch(() => {}); }, 3000);
+
+/* ---- new campaign ---- */
+const tpl = () => tpls.find((t) => t.name + "|" + t.language === $("#ct").value);
+const nVars = (t) => t ? new Set([...t.body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => m[1])).size : 0;
+function paramsNow() { return [...document.querySelectorAll("#vars [data-v]")].map((row) => ({ kind: row.querySelector("select").value, value: row.querySelector("input").value.trim() })); }
+function preview() {
+  const t = tpl(); if (!t) { $("#pv").textContent = "Pick a template to see the message."; return; }
+  const p = paramsNow(); $("#pv").textContent = t.body.replace(/\{\{(\d+)\}\}/g, (_m, n) => { const x = p[n - 1]; return x ? (x.kind === "name" ? (x.value || "there") + "…".slice(0, 0) : x.value || "…") : "…"; }).replace(/\n{3,}/g, "\n\n");
+}
+function paintVars() {
+  const t = tpl(), n = nVars(t);
+  $("#vars").innerHTML = Array.from({ length: n }, (_, i) => `<div data-v style="margin-top:10px"><label class="l" style="margin:0 0 4px">Variable {{${i + 1}}}</label><div style="display:grid;grid-template-columns:200px 1fr;gap:8px"><select class="select"><option value="name">Contact's first name</option><option value="text">Same text for everyone</option></select><input class="input" placeholder="Used if there is no name"></div></div>`).join("");
+  document.querySelectorAll("#vars select").forEach((s) => s.onchange = () => { s.nextElementSibling.placeholder = s.value === "name" ? "Used if there is no name" : "Text to insert"; preview(); });
+  preview();
+}
+$("#vars").addEventListener("input", preview);
+$("#ct").onchange = paintVars;
+$("#cl").onchange = () => { const l = lists.find((x) => x.id === Number($("#cl").value)); $("#clH").textContent = l ? `${l.opted_in} can receive messages${l.members - l.opted_in ? ", " + (l.members - l.opted_in) + " will be skipped (opted out or no opt-in on file)" : ""}.` : ""; };
+async function newCampaign() {
+  $("#cerr").textContent = ""; $("#rev").hidden = true; $("#go").hidden = true; $("#review").hidden = false; $("#cn").value = "";
+  if (!tpls.length) { try { await loadTpls(); } catch (e) { toast(e.message); } }
+  const ok = tpls.filter((t) => t.status === "APPROVED" && !t.hasMedia && !t.hasButtonsWithVars);
+  $("#cl").innerHTML = lists.length ? lists.map((l) => `<option value="${l.id}">${esc(l.name)} (${l.members})</option>`).join("") : '<option value="">No lists yet. Import contacts first.</option>';
+  $("#ct").innerHTML = ok.length ? ok.map((t) => `<option value="${esc(t.name)}|${esc(t.language)}">${esc(t.name)} · ${esc(t.language)} · ${esc(t.category.toLowerCase())}</option>`).join("") : '<option value="">No approved templates yet. Create one on the Templates tab.</option>';
+  $("#cl").onchange(); paintVars(); show("#cm");
+}
+$("#newC").onclick = newCampaign;
+async function build() {
+  const t = tpl(), l = Number($("#cl").value), name = $("#cn").value.trim(), p = paramsNow();
+  if (!name) throw new Error("Name the campaign."); if (!l) throw new Error("Pick a contact list."); if (!t) throw new Error("Pick an approved template.");
+  if (p.some((x) => x.kind === "text" && !x.value)) throw new Error("Fill in every variable.");
+  return { name, listId: l, template: t.name, lang: t.language, category: t.category, body: t.body, params: p };
+}
+$("#tsend").onclick = async () => {
+  $("#cerr").textContent = ""; const t = tpl(); if (!t) { $("#cerr").textContent = "Pick a template first."; return; }
+  try { await send("POST", "/campaigns/test", { phone: $("#tp").value, template: t.name, lang: t.language, body: t.body, params: paramsNow() }); toast("Test sent. Check your phone and the Inbox."); } catch (x) { $("#cerr").textContent = x.message; }
+};
+let draftBody = null;
+$("#review").onclick = async () => {
+  $("#cerr").textContent = "";
+  try {
+    draftBody = await build(); const r = await send("POST", "/campaigns", draftBody), s = r.stats, n = s.queued;
+    draftBody.id = r.id; const cost = n * (RATE[draftBody.category] ?? 0.07);
+    if (!n) { $("#cerr").textContent = "No one in this list can receive messages (none opted in)."; return; }
+    $("#rev").hidden = false; $("#rev").innerHTML = `<b>Ready to send ${n.toLocaleString()} ${n === 1 ? "message" : "messages"}</b>
+      <div class="muted small" style="margin-top:4px">Template ${esc(draftBody.template)} (${esc(draftBody.category.toLowerCase())})${s.skipped ? ` · ${s.skipped} skipped: opted out or no opt-in on file` : ""}.</div>
+      <div style="margin-top:8px">Rough cost: <b>about $${cost < 1 ? cost.toFixed(2) : Math.round(cost).toLocaleString()}</b> <span class="muted small">(an estimate; Meta bills per delivered message, check its rate card)</span></div>
+      <div class="muted small" style="margin-top:6px">Messages go out at about 4 a second. You can pause or cancel at any time.</div>`;
+    $("#review").hidden = true; $("#go").hidden = false;
+  } catch (x) { $("#cerr").textContent = x.message; }
+};
+$("#go").onclick = async () => {
+  $("#go").disabled = true;
+  try { await send("POST", `/campaigns/${draftBody.id}/start`, { confirm: true }); hide("#cm"); toast("Campaign started."); await loadCamps(); openDetail(draftBody.id); } catch (x) { $("#cerr").textContent = x.message; }
+  $("#go").disabled = false;
+};
+
+/* ---- lists & import ---- */
+function parseCSV(text) {
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c; }
+    else if (c === '"') q = true; else if (c === "," || c === ";" || c === "\t") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); if (row.some((x) => x.trim())) rows.push(row); row = []; cell = ""; }
+    else cell += c;
+  }
+  row.push(cell); if (row.some((x) => x.trim())) rows.push(row); return rows;
+}
+const digits = (s) => String(s || "").replace(/\D/g, "");
+function parseInput() {
+  const rows = parseCSV($("#paste").value); if (!rows.length) return [];
+  const head = rows[0].map((c) => c.trim().toLowerCase()); let pi = head.findIndex((h) => /phone|mobile|number|whatsapp|contact/.test(h)), ni = head.findIndex((h) => /^(full )?name$|first name/.test(h));
+  const body = pi >= 0 || ni >= 0 ? rows.slice(1) : rows;
+  return body.map((r) => { let p = pi, n = ni;
+    if (p < 0) { p = r.findIndex((c) => digits(c).length >= 8); if (p < 0) p = 0; }
+    if (n < 0) n = r.findIndex((c, i) => i !== p && c.trim() && digits(c).length < 6);
+    return { phone: r[p] ?? "", name: n >= 0 ? (r[n] ?? "").trim() : "" }; });
+}
+function norm(raw, cc) { let d = digits(raw); if (d.startsWith("00")) d = d.slice(2); else if (d.startsWith("0")) d = cc + d.slice(1); return d.length >= 8 && d.length <= 15 ? d : null; }
+function updatePreview() {
+  parsed = parseInput(); const cc = digits($("#lcc").value) || "880", seen = new Set(); let bad = 0, dup = 0;
+  for (const r of parsed) { const n = norm(r.phone, cc); if (!n) bad++; else if (seen.has(n)) dup++; else seen.add(n); }
+  $("#prev").textContent = parsed.length ? `${seen.size} valid numbers${dup ? ", " + dup + " duplicates" : ""}${bad ? ", " + bad + " look invalid and will be skipped" : ""}.` : "";
+}
+$("#paste").addEventListener("input", updatePreview); $("#lcc").addEventListener("input", updatePreview);
+$("#lf").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 1_000_000) { toast("That file is over 1 MB."); return; } $("#paste").value = await f.text(); if (!$("#ln").value) $("#ln").value = f.name.replace(/\.[^.]+$/, ""); updatePreview(); };
+$("#imp").onclick = async () => {
+  $("#impErr").textContent = ""; $("#impMsg").textContent = ""; updatePreview(); $("#imp").disabled = true;
+  try {
+    const r = await send("POST", "/lists/import", { rows: parsed, list: $("#ln").value, country: $("#lcc").value, consent: $("#consent").checked });
+    $("#impMsg").textContent = `Imported ${r.total} numbers: ${r.added} new, ${r.existing} already known${r.keptOptedOut ? ", " + r.keptOptedOut + " stay opted out" : ""}${r.invalid ? ", " + r.invalid + " invalid skipped" : ""}.`;
+    $("#paste").value = ""; $("#consent").checked = false; $("#prev").textContent = ""; await loadLists();
+  } catch (x) { $("#impErr").textContent = x.message; }
+  $("#imp").disabled = false;
+};
+async function loadLists() {
+  lists = await api("/lists");
+  $("#lBox").innerHTML = lists.length ? `<table class="tbl"><thead><tr><th>List</th><th>People</th><th class="hide-m">Can receive</th><th class="hide-m">Opted out</th><th></th></tr></thead><tbody>${lists.map((l) => `<tr><td><b>${esc(l.name)}</b><div class="muted small">${ago(Number(l.created_at))}</div></td><td>${l.members}</td><td class="hide-m">${l.opted_in}</td><td class="hide-m">${l.opted_out}</td><td class="right" style="white-space:nowrap"><button class="link" data-use="${l.id}">Start campaign</button> <button class="link" data-del="${l.id}" style="margin-left:10px">Delete list</button></td></tr>`).join("")}</tbody></table>`
+    : '<div class="empty"><b>No lists yet</b>Import contacts above to create your first list.</div>';
+}
+$("#lBox").addEventListener("click", async (e) => {
+  const u = e.target.closest("[data-use]"), d = e.target.closest("[data-del]");
+  if (u) { await newCampaign(); $("#cl").value = u.dataset.use; $("#cl").onchange(); }
+  if (d) { const l = lists.find((x) => x.id === Number(d.dataset.del)); if (!confirm(`Delete the list "${l.name}"? The contacts stay in your database; only the list is removed.`)) return; await send("DELETE", "/lists/" + l.id); await loadLists(); }
+});
+
+/* ---- templates ---- */
+async function loadTpls() {
+  try { tpls = await api("/templates"); } catch (e) { tpls = []; $("#tBox").innerHTML = `<div class="empty"><b>Could not load templates</b>${esc(e.message)}</div>`; throw e; }
+  $("#tBox").innerHTML = tpls.length ? `<table class="tbl"><thead><tr><th>Template</th><th>Status</th><th class="hide-m">Type</th><th class="hide-m">Message</th></tr></thead><tbody>${tpls.map((t) => `<tr><td><b>${esc(t.name)}</b><div class="muted small">${esc(t.language)}</div></td><td><span class="chip ${t.status === "APPROVED" ? "dark" : t.status === "REJECTED" ? "hot" : ""}">${esc(t.status.toLowerCase())}</span></td><td class="hide-m">${esc(t.category.toLowerCase())}</td><td class="hide-m small" style="max-width:380px">${esc(t.body)}${t.hasMedia ? ' <span class="muted">(has media, not usable here)</span>' : ""}</td></tr>`).join("")}</tbody></table>` : '<div class="empty"><b>No templates yet</b>Create one and Meta will review it.</div>';
+}
+$("#tRef").onclick = () => loadTpls().catch((e) => toast(e.message));
+$("#tNew").onclick = () => { $("#terr").textContent = ""; $("#tn").value = ""; $("#tb").value = ""; $("#tex").innerHTML = ""; show("#tm"); };
+$("#tb").addEventListener("input", () => { const n = new Set([...$("#tb").value.matchAll(/\{\{(\d+)\}\}/g)].map((m) => m[1])).size; if ($("#tex").children.length !== n) $("#tex").innerHTML = Array.from({ length: n }, (_, i) => `<label class="l">Example for {{${i + 1}}}</label><input class="input" data-ex placeholder="${i === 0 ? "Rahim" : "example"}">`).join(""); });
+$("#tsub").onclick = async () => {
+  $("#terr").textContent = "";
+  try { await send("POST", "/templates", { name: $("#tn").value, category: $("#tc").value, language: $("#tl").value, body: $("#tb").value, examples: [...document.querySelectorAll("[data-ex]")].map((i) => i.value) }); hide("#tm"); toast("Submitted. Meta will review it; refresh in a few minutes."); await loadTpls(); } catch (x) { $("#terr").textContent = x.message; }
+};
+
+(async () => {
+  try {
+    const me = await desk.boot(); if (me.role !== "admin") { $("#denied").hidden = false; return; }
+    const b = $("#body"); b.hidden = false; b.style.display = "flex";
+    await Promise.all([loadLists(), loadCamps()]); loadTpls().catch(() => {});
+  } catch (e) { toast(e.message); }
+})();
+</script></body></html>

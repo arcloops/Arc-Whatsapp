@@ -81,3 +81,15 @@ Overview, Inbox, Contacts, AI assistant, Team and Settings share one icon rail (
 - **AI assistant (admins):** choose Off, Suggest replies (a person approves each draft) or Reply automatically. Teach it with a business description, a website the desk reads, and a product and price list. It answers only from those, and marks a chat "Needs a person" when it cannot answer or the customer asks for a human. Every action is listed under Activity.
 - Needs `ANTHROPIC_API_KEY` on the server. Optional: `AI_MODEL`, `ANTHROPIC_BASE_URL`.
 - Stylesheets and scripts are revalidated on every load, so a redesign reaches everyone at once.
+
+## Campaigns and bulk contacts (admins)
+
+The **Campaigns** page has three tabs:
+
+- **Contact lists**: paste numbers (one per line, optional name) or load a CSV, up to 5,000 at a time. Numbers are cleaned (`01712345678` becomes `8801712345678`, duplicates and invalid rows are dropped). The importer must tick that these people agreed to receive WhatsApp messages; their name is stored as the source of consent.
+- **Templates**: lists your WhatsApp templates and their review status, and submits new ones to Meta (needs `WHATSAPP_BUSINESS_ACCOUNT_ID`). WhatsApp only lets you start a conversation with an approved template.
+- **Campaigns**: pick a list and an approved template, fill the variables (contact's first name or fixed text), send a test to your own number, review the count and rough cost, then send. Progress, delivered/read counts and per-person failures show live. You can pause, resume or cancel. Five failures in a row pause the campaign automatically. A campaign interrupted by a restart continues where it stopped.
+
+Safeguards: only opted-in people are sent to; a customer replying `STOP` is opted out for good (importing them again does not undo it) and `START` opts them back in; templates with images or button variables are not offered. Sending runs at about 4 messages a second. A new WhatsApp number is limited by Meta to about 250 different people a day until the limit is raised.
+
+`GRAPH_BASE_URL` (optional) points the app at a different Graph API address, for testing.

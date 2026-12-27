@@ -14,6 +14,7 @@ export const config = {
   verifyToken: env("WHATSAPP_VERIFY_TOKEN"),
   appSecret: env("META_APP_SECRET"),
   graphVersion: env("GRAPH_VERSION", "v21.0"),
+  graphBase: env("GRAPH_BASE_URL", "https://graph.facebook.com").replace(/\/+$/, ""),
   adminUser: env("ADMIN_USER", "admin"),
   adminPassword: env("ADMIN_PASSWORD"),
   sessionSecret: env("SESSION_SECRET"),

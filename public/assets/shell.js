@@ -6,9 +6,10 @@
     contacts: '<path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/>',
     ai: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
     team: '<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
+    campaigns: '<path d="M3 11v2a1 1 0 001 1h2l5 4V6L6 10H4a1 1 0 00-1 1z"/><path d="M15 9a4 4 0 010 6M18 6a8 8 0 010 12"/>',
     settings: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   };
-  const NAV = [["/", "Overview", "overview"], ["/inbox", "Inbox", "inbox"], ["/contacts", "Contacts", "contacts"], ["/ai", "AI assistant", "ai", 1], ["/team", "Team", "team"], ["/settings", "Settings", "settings", 1]];
+  const NAV = [["/", "Overview", "overview"], ["/inbox", "Inbox", "inbox"], ["/contacts", "Contacts", "contacts"], ["/campaigns", "Campaigns", "campaigns", 1], ["/ai", "AI assistant", "ai", 1], ["/team", "Team", "team"], ["/settings", "Settings", "settings", 1]];
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 

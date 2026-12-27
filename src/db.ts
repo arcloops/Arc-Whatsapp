@@ -52,6 +52,22 @@ export async function initDb() {
       accepted_at BIGINT
     );
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS error TEXT;
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS opt_in INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS opt_in_at BIGINT;
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS opt_in_source TEXT;
+    CREATE TABLE IF NOT EXISTS lists (id SERIAL PRIMARY KEY, name TEXT NOT NULL, created_by TEXT, created_at BIGINT NOT NULL);
+    CREATE UNIQUE INDEX IF NOT EXISTS lists_name ON lists (lower(name));
+    CREATE TABLE IF NOT EXISTS list_members (list_id INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE, wa_id TEXT NOT NULL, PRIMARY KEY (list_id, wa_id));
+    CREATE TABLE IF NOT EXISTS campaigns (
+      id SERIAL PRIMARY KEY, name TEXT NOT NULL, template TEXT NOT NULL, lang TEXT NOT NULL, category TEXT, body TEXT NOT NULL DEFAULT '',
+      params TEXT NOT NULL DEFAULT '[]', list_id INTEGER, status TEXT NOT NULL DEFAULT 'draft', pause_reason TEXT,
+      created_by TEXT, created_at BIGINT NOT NULL, started_at BIGINT, finished_at BIGINT
+    );
+    CREATE TABLE IF NOT EXISTS campaign_recipients (
+      campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE, wa_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'queued', message_id TEXT, error TEXT, at BIGINT, PRIMARY KEY (campaign_id, wa_id)
+    );
+    CREATE INDEX IF NOT EXISTS campaign_recipients_q ON campaign_recipients (campaign_id, status);
     ALTER TABLE contacts ADD COLUMN IF NOT EXISTS conv_status TEXT NOT NULL DEFAULT 'open';
     ALTER TABLE contacts ADD COLUMN IF NOT EXISTS needs_human INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE contacts ADD COLUMN IF NOT EXISTS ai_draft TEXT;
@@ -262,3 +278,95 @@ export async function overview() {
      FROM contacts c WHERE c.last_at > 0 ORDER BY c.last_at DESC LIMIT 6`)).rows;
   return { ...c, days, ai, recent };
 }
+
+// ---- Contact lists, opt-in and campaigns ---------------------------------------
+export const setOptIn = (wa: string, v: number, source: string) =>
+  pool.query("UPDATE contacts SET opt_in = $2, opt_in_at = $3, opt_in_source = $4 WHERE wa_id = $1", [wa, v, Date.now(), source]);
+
+export type ImportRow = { wa: string; name: string };
+// Adds people in bulk. They are marked opted-in (the admin confirmed consent); anyone who opted out earlier stays opted out.
+export async function importContacts(rows: ImportRow[], listName: string, by: string, source: string) {
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    const now = Date.now();
+    const l = await c.query(
+      `INSERT INTO lists (name, created_by, created_at) VALUES ($1,$2,$3) ON CONFLICT (lower(name)) DO UPDATE SET name = lists.name RETURNING id`, [listName, by, now]);
+    const listId = l.rows[0].id as number;
+    let added = 0, existing = 0, keptOptedOut = 0;
+    for (const r of rows) {
+      const prev = await c.query("SELECT opt_in FROM contacts WHERE wa_id = $1", [r.wa]);
+      if (prev.rowCount) { existing++; if (prev.rows[0].opt_in === -1) keptOptedOut++; } else added++;
+      await c.query(
+        `INSERT INTO contacts (wa_id, name, created_at, opt_in, opt_in_at, opt_in_source) VALUES ($1, NULLIF($2,''), $3, 1, $3, $4)
+         ON CONFLICT (wa_id) DO UPDATE SET name = COALESCE(NULLIF($2,''), contacts.name),
+           opt_in = CASE WHEN contacts.opt_in = -1 THEN -1 ELSE 1 END,
+           opt_in_at = CASE WHEN contacts.opt_in = -1 THEN contacts.opt_in_at ELSE COALESCE(contacts.opt_in_at, $3) END,
+           opt_in_source = COALESCE(contacts.opt_in_source, $4)`, [r.wa, r.name, now, source]);
+      await c.query("INSERT INTO list_members (list_id, wa_id) VALUES ($1,$2) ON CONFLICT DO NOTHING", [listId, r.wa]);
+    }
+    await c.query("COMMIT");
+    return { listId, added, existing, keptOptedOut, total: rows.length };
+  } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); }
+}
+
+export const listLists = async () =>
+  (await pool.query(
+    `SELECT l.id, l.name, l.created_at, COUNT(m.wa_id)::int AS members,
+            COUNT(*) FILTER (WHERE c.opt_in = 1)::int AS opted_in, COUNT(*) FILTER (WHERE c.opt_in = -1)::int AS opted_out
+     FROM lists l LEFT JOIN list_members m ON m.list_id = l.id LEFT JOIN contacts c ON c.wa_id = m.wa_id
+     GROUP BY l.id ORDER BY l.created_at DESC`)).rows;
+export const deleteList = async (id: number) => ((await pool.query("DELETE FROM lists WHERE id = $1", [id])).rowCount ?? 0) > 0;
+
+export type Campaign = { id: number; name: string; template: string; lang: string; category: string | null; body: string; params: string; list_id: number | null; status: string; pause_reason: string | null; created_by: string | null; created_at: number; started_at: number | null; finished_at: number | null };
+
+export async function createCampaign(c: { name: string; template: string; lang: string; category: string; body: string; params: unknown[]; listId: number; by: string }) {
+  const k = await pool.connect();
+  try {
+    await k.query("BEGIN");
+    const r = await k.query(
+      `INSERT INTO campaigns (name, template, lang, category, body, params, list_id, created_by, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      [c.name, c.template, c.lang, c.category, c.body, JSON.stringify(c.params), c.listId, c.by, Date.now()]);
+    const id = r.rows[0].id as number;
+    await k.query(
+      `INSERT INTO campaign_recipients (campaign_id, wa_id, status, error)
+       SELECT $1, m.wa_id, CASE WHEN ct.opt_in = 1 THEN 'queued' ELSE 'skipped' END,
+              CASE WHEN ct.opt_in = -1 THEN 'Opted out' WHEN ct.opt_in = 1 THEN NULL ELSE 'No opt-in on file' END
+       FROM list_members m JOIN contacts ct ON ct.wa_id = m.wa_id WHERE m.list_id = $2`, [id, c.listId]);
+    await k.query("COMMIT");
+    return id;
+  } catch (e) { await k.query("ROLLBACK").catch(() => {}); throw e; } finally { k.release(); }
+}
+export const getCampaign = async (id: number) => (await pool.query("SELECT * FROM campaigns WHERE id = $1", [id])).rows[0] as Campaign | undefined;
+export const setCampaign = (id: number, status: string, reason: string | null = null) =>
+  pool.query(
+    `UPDATE campaigns SET status = $2, pause_reason = $3,
+       started_at = CASE WHEN $2 = 'sending' AND started_at IS NULL THEN $4 ELSE started_at END,
+       finished_at = CASE WHEN $2 IN ('done','cancelled') THEN $4 ELSE finished_at END WHERE id = $1`, [id, status, reason, Date.now()]);
+export const sendingCampaigns = async () => (await pool.query("SELECT * FROM campaigns WHERE status = 'sending' ORDER BY id")).rows as Campaign[];
+export const nextQueued = async (id: number, n: number) =>
+  (await pool.query(
+    `SELECT r.wa_id, c.name FROM campaign_recipients r JOIN contacts c ON c.wa_id = r.wa_id
+     WHERE r.campaign_id = $1 AND r.status = 'queued' ORDER BY r.wa_id LIMIT $2`, [id, n])).rows as { wa_id: string; name: string | null }[];
+export const markRecipient = (id: number, wa: string, status: string, messageId: string | null, error: string | null) =>
+  pool.query("UPDATE campaign_recipients SET status = $3, message_id = $4, error = $5, at = $6 WHERE campaign_id = $1 AND wa_id = $2", [id, wa, status, messageId, error, Date.now()]);
+export async function campaignStats(id: number) {
+  const r = (await pool.query(
+    `SELECT COUNT(*)::int AS total,
+       COUNT(*) FILTER (WHERE r.status = 'queued')::int AS queued, COUNT(*) FILTER (WHERE r.status = 'sent')::int AS sent,
+       COUNT(*) FILTER (WHERE r.status = 'failed')::int AS failed, COUNT(*) FILTER (WHERE r.status = 'skipped')::int AS skipped,
+       COUNT(*) FILTER (WHERE m.status IN ('delivered','read'))::int AS delivered, COUNT(*) FILTER (WHERE m.status = 'read')::int AS read,
+       COUNT(*) FILTER (WHERE m.status = 'failed')::int AS rejected
+     FROM campaign_recipients r LEFT JOIN messages m ON m.id = r.message_id WHERE r.campaign_id = $1`, [id])).rows[0];
+  return r as Record<string, number>;
+}
+export const listCampaigns = async () => {
+  const rows = (await pool.query("SELECT c.*, l.name AS list_name FROM campaigns c LEFT JOIN lists l ON l.id = c.list_id ORDER BY c.created_at DESC LIMIT 100")).rows;
+  for (const r of rows) r.stats = await campaignStats(r.id);
+  return rows;
+};
+export const campaignProblems = async (id: number) =>
+  (await pool.query(
+    `SELECT r.wa_id, c.name, r.status, COALESCE(m.error, r.error) AS error FROM campaign_recipients r
+     JOIN contacts c ON c.wa_id = r.wa_id LEFT JOIN messages m ON m.id = r.message_id
+     WHERE r.campaign_id = $1 AND (r.status IN ('failed','skipped') OR m.status = 'failed') ORDER BY r.status, r.wa_id LIMIT 200`, [id])).rows;
