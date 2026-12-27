@@ -72,3 +72,12 @@ Email delivery uses [Resend](https://resend.com). Set these on the server:
 - `PUBLIC_URL` (optional): the site address used in invite links
 
 Without them the Team page still creates the invite and shows the link once so you can send it yourself.
+
+## Pages and the AI assistant
+
+Overview, Inbox, Contacts, AI assistant, Team and Settings share one icon rail (Omnigraam look).
+
+- **Inbox:** All / Mine / Unassigned / Resolved, chat owner, Resolve and Reopen, private notes, delivery status with Meta's failure reason, and a per-chat AI switch.
+- **AI assistant (admins):** choose Off, Suggest replies (a person approves each draft) or Reply automatically. Teach it with a business description, a website the desk reads, and a product and price list. It answers only from those, and marks a chat "Needs a person" when it cannot answer or the customer asks for a human. Every action is listed under Activity.
+- Needs `ANTHROPIC_API_KEY` on the server. Optional: `AI_MODEL`, `ANTHROPIC_BASE_URL`.
+- Stylesheets and scripts are revalidated on every load, so a redesign reaches everyone at once.

@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contacts · Omnigraam Desk</title><link rel="icon" href="/assets/logo/omnigraam-mark.svg"><link rel="stylesheet" href="/assets/desk.css"></head><body data-page="contacts" data-title="Contacts">
+<main class="main" id="main"><div class="page">
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+    <input class="input" id="q" type="search" placeholder="Search name or number" aria-label="Search contacts" style="max-width:300px">
+    <select class="select" id="fs" aria-label="Filter by status"></select>
+    <select class="select" id="fa" aria-label="Filter by owner"></select>
+    <span class="muted small" id="sub" style="margin-left:auto"></span>
+    <button class="btn" id="addBtn">Add contact</button>
+  </div>
+  <div class="card scroll-x" id="wrap"></div>
+</div></main>
+<div class="back" id="drawer"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="dn">
+  <h2 id="dn"></h2><div class="muted" id="dp" style="margin-bottom:6px"></div>
+  <label class="l" for="ds">Lead status</label><select class="select" id="ds" style="width:100%"></select>
+  <label class="l" for="da">Owner</label><select class="select" id="da" style="width:100%"></select><div class="muted small" id="dah" style="margin-top:6px"></div>
+  <label class="l" for="dnotes">Notes</label><textarea class="input" id="dnotes" rows="5" placeholder="What was agreed, what to follow up on"></textarea>
+  <div class="row"><span class="muted small" id="dok" style="margin-right:auto"></span><a class="btn ghost" id="dchat" href="#">Open chat</a><button class="btn" id="dsave">Save notes</button><button class="btn ghost" data-close>Close</button></div>
+</div></div>
+<div class="back" id="leadModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="lt"><h2 id="lt">Add contact</h2>
+  <form id="leadForm"><label class="l" for="ln">Name <span class="muted">(optional)</span></label><input class="input" id="ln" maxlength="80" autocomplete="off">
+  <label class="l" for="lp">WhatsApp number</label><input class="input" id="lp" inputmode="tel" placeholder="8801712345678" autocomplete="off">
+  <div class="muted small" style="margin-top:6px">Country code first, digits only. You can message them once they write to you.</div>
+  <div class="err" id="lerr" role="alert"></div><div class="row"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Add contact</button></div></form></div></div>
+<script src="/assets/shell.js"></script>
+<script>
+const { $, esc, api, send, toast, clock, initials, title, boot } = desk;
+const ST = [["new","New"],["contacted","Contacted"],["qualified","Qualified"],["won","Won"],["lost","Lost"]];
+let me, leads = [], team = [], open = null;
+const admin = () => me.role === "admin";
+const locked = (c) => !admin() && c.assignee_id != null && c.assignee_id !== me.id;
+const stOpts = (v) => ST.map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${l}</option>`).join("");
+const tmOpts = (sel) => `<option value="">Unassigned</option>` + team.map((m) => `<option value="${m.id}" ${m.id === sel ? "selected" : ""} ${admin() || m.id === me.id ? "" : "disabled"}>${esc(m.name)}</option>`).join("");
+function filters() {
+  const fs = $("#fs"), fa = $("#fa"), a = fs.value, b = fa.value;
+  fs.innerHTML = `<option value="">All statuses</option>` + ST.map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
+  fa.innerHTML = `<option value="">Everyone</option><option value="none">Unassigned</option>` + team.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("");
+  fs.value = a; fa.value = [...fa.options].some((o) => o.value === b) ? b : "";
+}
+function render() {
+  const q = $("#q").value.trim().toLowerCase(), fs = $("#fs").value, fa = $("#fa").value;
+  const rows = leads.filter((c) => (!fs || c.lead_status === fs) && (!fa || (fa === "none" ? c.assignee_id == null : String(c.assignee_id) === fa)) && (!q || title(c).toLowerCase().includes(q) || c.wa_id.includes(q.replace(/\D/g, "") || "\0")));
+  $("#sub").textContent = `${leads.length} contacts · ${leads.filter((c) => c.assignee_id == null).length} unassigned`;
+  $("#wrap").innerHTML = rows.length ? `<table class="tbl"><thead><tr><th>Contact</th><th>Lead status</th><th>Owner</th><th class="hide-m">Last message</th><th></th></tr></thead><tbody>${rows.map((c) => `<tr data-id="${esc(c.wa_id)}">
+    <td><div style="display:flex;gap:12px;align-items:center"><div class="avatar" style="width:38px;height:38px;font-size:12px">${esc(initials(title(c)))}</div><button class="link" style="text-align:left;color:var(--ink)" data-open="${esc(c.wa_id)}"><b>${esc(title(c))}</b><div class="muted small" style="font-weight:400">${c.name ? "+" + esc(c.wa_id) : "No name yet"}</div></button></div></td>
+    <td><select class="select sm" data-f="lead_status" aria-label="Status for ${esc(title(c))}">${stOpts(c.lead_status)}</select></td>
+    <td><select class="select sm" data-f="assignee_id" ${locked(c) ? "disabled" : ""} aria-label="Owner for ${esc(title(c))}">${tmOpts(c.assignee_id)}</select></td>
+    <td class="hide-m muted" style="max-width:260px">${c.last_at ? `<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.preview || "")}</div><div class="small">${clock(c.last_at)}</div>` : "No messages yet"}</td>
+    <td class="right">${c.last_at ? `<a class="link" href="/inbox?chat=${encodeURIComponent(c.wa_id)}">Open chat</a>` : ""}</td></tr>`).join("")}</tbody></table>`
+    : `<div class="empty"><b>${leads.length ? "No contacts match" : "No contacts yet"}</b>${leads.length ? "Try clearing a filter." : "People who message your WhatsApp number appear here automatically. You can also add one by hand."}</div>`;
+}
+async function load() { [leads, team] = await Promise.all([api("/contacts"), api("/team")]); filters(); render(); if (open) fill(false); }
+$("#wrap").addEventListener("change", async (e) => {
+  const s = e.target.closest("select[data-f]"); if (!s) return;
+  const id = s.closest("tr").dataset.id, f = s.dataset.f, v = f === "assignee_id" ? (s.value ? Number(s.value) : null) : s.value;
+  try { await send("PATCH", `/contacts/${id}`, { [f]: v }); await load(); } catch (x) { toast(x.message); load(); }
+});
+$("#wrap").addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (b) { open = b.dataset.open; fill(true); $("#drawer").classList.add("open"); } });
+function fill(notes) {
+  const c = leads.find((x) => x.wa_id === open); if (!c) { $("#drawer").classList.remove("open"); open = null; return; }
+  $("#dn").textContent = title(c); $("#dp").textContent = "+" + c.wa_id;
+  if (document.activeElement !== $("#ds")) $("#ds").innerHTML = stOpts(c.lead_status);
+  if (document.activeElement !== $("#da")) $("#da").innerHTML = tmOpts(c.assignee_id);
+  $("#da").disabled = locked(c); $("#dah").textContent = admin() ? "" : locked(c) ? "Owned by someone else. Ask an admin to reassign." : "You can take unowned contacts or release your own.";
+  if (notes) { $("#dnotes").value = c.notes || ""; $("#dok").textContent = ""; }
+  $("#dchat").hidden = !c.last_at; $("#dchat").href = "/inbox?chat=" + encodeURIComponent(c.wa_id);
+}
+$("#ds").onchange = async (e) => { try { await send("PATCH", `/contacts/${open}`, { lead_status: e.target.value }); await load(); } catch (x) { toast(x.message); } };
+$("#da").onchange = async (e) => { try { await send("PATCH", `/contacts/${open}`, { assignee_id: e.target.value ? Number(e.target.value) : null }); await load(); } catch (x) { toast(x.message); } };
+$("#dsave").onclick = async () => { try { await send("PATCH", `/contacts/${open}`, { notes: $("#dnotes").value }); $("#dok").textContent = "Saved"; await load(); } catch (x) { toast(x.message); } };
+document.querySelectorAll(".back").forEach((m) => m.addEventListener("click", (e) => { if (e.target === m || e.target.closest("[data-close]")) { m.classList.remove("open"); if (m.id === "drawer") open = null; } }));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { document.querySelectorAll(".back.open").forEach((m) => m.classList.remove("open")); open = null; } });
+$("#addBtn").onclick = () => { $("#lerr").textContent = ""; $("#ln").value = ""; $("#lp").value = ""; $("#leadModal").classList.add("open"); setTimeout(() => $("#ln").focus(), 0); };
+$("#leadForm").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("#lerr").textContent = "";
+  try { const r = await send("POST", "/contacts", { name: $("#ln").value, phone: $("#lp").value }); $("#leadModal").classList.remove("open"); await load(); open = r.wa_id; fill(true); $("#drawer").classList.add("open"); } catch (x) { $("#lerr").textContent = x.message; }
+});
+$("#q").addEventListener("input", render); $("#fs").onchange = render; $("#fa").onchange = render;
+(async () => { try { me = await boot(); await load(); } catch (e) { $("#wrap").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  setInterval(() => { if (!document.hidden && !document.activeElement?.closest("#wrap, .back.open")) load().catch(() => {}); }, 15000); })();
+</script></body></html>

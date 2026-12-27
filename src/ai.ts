@@ -1,35 +1,47 @@
 import { readFileSync } from "node:fs";
 import { config } from "./config.js";
-import { recentHistory } from "./db.js";
+import * as db from "./db.js";
 
-export async function aiReply(waId: string): Promise<string | null> {
-  if (!config.anthropicKey) return null;
-  let business = "";
-  try { business = readFileSync("business.md", "utf8"); } catch {}
-  const history = (await recentHistory(waId, 10)).map((m) => ({
-    role: m.direction === "in" ? "user" : "assistant",
-    content: m.body,
-  }));
-  if (!history.length || history[history.length - 1].role !== "user") return null;
+export const HANDOFF = "[[HUMAN]]";
 
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
+export type AiSettings = { mode: "off" | "suggest" | "auto"; business: string; website: string; websiteText: string; websiteAt: number; products: string; instructions: string };
+
+export async function aiSettings(): Promise<AiSettings> {
+  const s = await db.getSettings();
+  const mode = s.ai_mode === "auto" || s.ai_mode === "suggest" || s.ai_mode === "off" ? s.ai_mode : config.autoReply ? "auto" : "off";
+  let business = s.ai_business ?? "";
+  if (!business) { try { business = readFileSync("business.md", "utf8"); } catch {} }
+  return { mode, business, website: s.ai_website ?? "", websiteText: s.ai_website_text ?? "", websiteAt: Number(s.ai_website_at ?? 0), products: s.ai_products ?? "", instructions: s.ai_instructions ?? "" };
+}
+
+function system(a: AiSettings) {
+  return [
+    "You are the WhatsApp customer assistant for a business. Reply briefly and warmly, in the customer's language, as plain text (no markdown).",
+    "Answer ONLY from the business information below. Never invent prices, stock, delivery times or policies. If the answer is not there, say you will check and a team member will follow up.",
+    `If the customer asks for a person, is upset, wants to cancel or refund, or you cannot answer from the information below, reply with exactly ${HANDOFF} and nothing else.`,
+    a.instructions && `House rules from the team:\n${a.instructions}`,
+    a.business && `About the business:\n${a.business}`,
+    a.websiteText && `From the company website:\n${a.websiteText}`,
+    a.products && `Product and price list (the only source for prices and stock):\n${a.products.slice(0, 30000)}`,
+  ].filter(Boolean).join("\n\n");
+}
+
+// Returns the text to say, or HANDOFF, or null when the AI cannot or should not answer.
+export async function aiReply(waId: string, a?: AiSettings): Promise<{ text: string | null; handoff: boolean; error?: string; input?: string }> {
+  if (!config.anthropicKey) return { text: null, handoff: false, error: "No ANTHROPIC_API_KEY on the server." };
+  a ??= await aiSettings();
+  const history = (await db.recentHistory(waId, 12)).map((m) => ({ role: m.direction === "in" ? "user" : "assistant", content: m.body }));
+  if (!history.length || history[history.length - 1].role !== "user") return { text: null, handoff: false, error: "Nothing new from the customer to answer." };
+  const input = history[history.length - 1].content;
+  const res = await fetch(`${config.anthropicBase}/v1/messages`, {
     method: "POST",
-    headers: {
-      "x-api-key": config.anthropicKey,
-      "anthropic-version": "2023-06-01",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      model: config.aiModel,
-      max_tokens: 400,
-      system:
-        "You are a WhatsApp customer assistant for a shop. Reply briefly and warmly in the customer's language. " +
-        "Answer ONLY from the business info below. Never invent prices, stock or policies; if it is not there, say you will check and a team member will follow up.\n\n" +
-        business,
-      messages: history,
-    }),
+    headers: { "x-api-key": config.anthropicKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: config.aiModel, max_tokens: 500, system: system(a), messages: history }),
   });
-  if (!res.ok) { console.error("AI error", res.status, await res.text()); return null; }
+  if (!res.ok) { const t = await res.text(); console.error("AI error", res.status, t.slice(0, 300)); return { text: null, handoff: false, input, error: `AI provider returned ${res.status}` }; }
   const json: any = await res.json();
-  return json.content?.[0]?.text?.trim() || null;
+  const text: string = json.content?.[0]?.text?.trim() ?? "";
+  if (!text) return { text: null, handoff: false, input, error: "Empty answer from the AI." };
+  if (text.includes(HANDOFF)) return { text: null, handoff: true, input };
+  return { text, handoff: false, input };
 }

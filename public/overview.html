@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview · Omnigraam Desk</title><link rel="icon" href="/assets/logo/omnigraam-mark.svg"><link rel="stylesheet" href="/assets/desk.css"></head><body data-page="overview" data-title="Overview">
+<main class="main" id="main"><div class="page">
+  <div class="tiles" id="tiles"></div>
+  <div class="two-col">
+    <section class="card pad"><div style="display:flex;justify-content:space-between;align-items:baseline"><h2 class="h2">Messages, last 7 days</h2><span class="muted small" id="wk"></span></div><div class="bars" id="bars"></div></section>
+    <section class="card pad"><h2 class="h2">AI assistant, last 24 hours</h2><p class="muted small" id="aiState" style="margin:2px 0 12px"></p>
+      <dl class="kv" style="grid-template-columns:1fr auto;border:1px solid var(--line);border-radius:10px;overflow:hidden" id="aiKv"></dl></section>
+  </div>
+  <div class="two-col">
+    <section class="card"><div style="padding:16px 18px 6px;display:flex;justify-content:space-between"><h2 class="h2">Recent conversations</h2><a class="link" href="/inbox">Open inbox</a></div><div id="recent"></div></section>
+    <section class="card" id="setupC" hidden><div style="padding:16px 18px 6px"><h2 class="h2">Get set up</h2></div><ol class="steps" id="setup"></ol></section>
+  </div>
+</div></main>
+<script src="/assets/shell.js"></script>
+<script>
+const { $, esc, api, boot, clock, initials, title } = desk;
+(async () => {
+  try {
+    const me = await boot(), admin = me.role === "admin";
+    const [o, team, ai] = await Promise.all([api("/overview"), api("/team"), admin ? api("/ai") : null]);
+    const tile = (k, v, s, href) => `<a class="tile" href="${href}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></a>`;
+    $("#tiles").innerHTML = tile("Open chats", o.open, "waiting for a reply or a close", "/inbox") + tile("Unassigned", o.unassigned, "no owner yet", "/inbox") + tile("Needs a person", o.needs_person, "AI handed these over", "/inbox") + tile("Resolved", o.resolved, o.contacts + " contacts in total", "/inbox");
+    const max = Math.max(1, ...o.days.map((d) => d.total)), names = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+    $("#bars").innerHTML = o.days.map((d) => { const dt = new Date(Date.now() - d.ago * 86400000); return `<div class="b" title="${d.total} messages, ${d.inbound} from customers"><i style="height:${Math.max(2, d.total / max * 100)}%"><u style="height:${d.total ? d.inbound / d.total * 100 : 0}%"></u></i><span>${d.ago === 0 ? "Today" : names[dt.getDay()]}</span></div>`; }).join("");
+    $("#wk").textContent = o.days.reduce((a, d) => a + d.total, 0) + " total · dark = from customers";
+    const on = me.status.ai.key && me.status.ai.mode !== "off";
+    $("#aiState").textContent = !me.status.ai.key ? "Not connected: the server has no Anthropic key yet." : ({ off: "Off. Chats are answered by your team only.", suggest: "Suggesting replies. Your team approves each one.", auto: "Replying on its own, and handing hard questions to a person." })[me.status.ai.mode];
+    $("#aiKv").innerHTML = [["Replied by itself", o.ai.replied], ["Drafts for approval", o.ai.drafted], ["Handed to a person", o.ai.handoff]].map(([k, v]) => `<dt>${k}</dt><dd class="right"><b>${v}</b></dd>`).join("");
+    $("#recent").innerHTML = o.recent.length ? o.recent.map((c) => `<a class="list-row" href="/inbox?chat=${encodeURIComponent(c.wa_id)}"><div class="avatar">${esc(initials(title(c)))}<span class="ch">WA</span></div><div class="t"><b>${esc(title(c))}</b><span>${esc(c.preview || "")}</span></div>${c.needs_human ? '<span class="chip hot dot">Needs a person</span>' : c.conv_status === "resolved" ? '<span class="chip dark dot">Resolved</span>' : ""}<span class="muted small">${clock(c.last_at)}</span></a>`).join("")
+      : '<div class="empty"><b>No conversations yet</b>When a customer writes to your WhatsApp number, it appears here.</div>';
+    if (admin) {
+      const steps = [["Connect WhatsApp", me.status.connected, "/settings", "Check"], ["Receive a first customer message", o.recent.length > 0, "/settings", "How to test"],
+        ["Teach the AI about your business", !!(ai && (ai.business || ai.products || ai.websiteText)), "/ai", "Open"], ["Turn the AI on", on, "/ai", "Choose"], ["Add your team", team.length > 0, "/team", "Invite"]];
+      $("#setup").innerHTML = steps.map(([t, d, h, b]) => `<li class="${d ? "done" : ""}"><span>${t}</span>${d ? "" : `<a class="go link" href="${h}">${b}</a>`}</li>`).join("");
+      $("#setupC").hidden = steps.every((s) => s[1]);
+    }
+  } catch (e) { $("#tiles").innerHTML = `<div class="empty card" style="grid-column:1/-1">${esc(e.message)}</div>`; }
+})();
+</script></body></html>

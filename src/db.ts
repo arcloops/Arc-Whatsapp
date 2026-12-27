@@ -52,6 +52,13 @@ export async function initDb() {
       accepted_at BIGINT
     );
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS error TEXT;
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS conv_status TEXT NOT NULL DEFAULT 'open';
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS needs_human INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS ai_draft TEXT;
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS ai_log (
+      id SERIAL PRIMARY KEY, wa_id TEXT, at BIGINT NOT NULL, action TEXT NOT NULL, input TEXT, output TEXT, error TEXT
+    );
     ALTER TABLE team_members ADD COLUMN IF NOT EXISTS username TEXT;
     ALTER TABLE team_members ADD COLUMN IF NOT EXISTS password_hash TEXT;
     ALTER TABLE team_members ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'employee';
@@ -69,7 +76,8 @@ export async function saveInbound(m: { id: string; wa_id: string; name?: string;
   await pool.query(
     `INSERT INTO contacts (wa_id, name, last_at, last_inbound_at, unread, created_at) VALUES ($1, $2, $3, $3, 1, $3)
      ON CONFLICT (wa_id) DO UPDATE SET name = COALESCE(EXCLUDED.name, contacts.name),
-       last_at = EXCLUDED.last_at, last_inbound_at = EXCLUDED.last_inbound_at, unread = contacts.unread + 1`,
+       last_at = EXCLUDED.last_at, last_inbound_at = EXCLUDED.last_inbound_at, unread = contacts.unread + 1,
+       conv_status = 'open', ai_draft = NULL`,
     [m.wa_id, m.name ?? null, m.at]);
   return true;
 }
@@ -89,7 +97,8 @@ export const setStatus = (id: string, status: string, error?: string) =>
 export const listContacts = async () =>
   (await pool.query(
     `SELECT c.*, t.name AS assignee_name,
-            (SELECT body FROM messages WHERE wa_id = c.wa_id ORDER BY at DESC LIMIT 1) AS preview
+            (SELECT body FROM messages WHERE wa_id = c.wa_id AND direction IN ('in','out') ORDER BY at DESC LIMIT 1) AS preview,
+            (SELECT by FROM messages WHERE wa_id = c.wa_id AND direction IN ('in','out') ORDER BY at DESC LIMIT 1) AS last_by
      FROM contacts c LEFT JOIN team_members t ON t.id = c.assignee_id
      ORDER BY GREATEST(c.last_at, c.created_at) DESC`)).rows;
 
@@ -102,10 +111,10 @@ export const setAiPaused = (wa: string, v: boolean) =>
 
 export const getContact = async (wa: string) =>
   (await pool.query("SELECT * FROM contacts WHERE wa_id = $1", [wa])).rows[0] as
-    | { wa_id: string; last_inbound_at: number; ai_paused: number; assignee_id: number | null } | undefined;
+    | { wa_id: string; last_inbound_at: number; ai_paused: number; assignee_id: number | null; needs_human: number; ai_draft: string | null } | undefined;
 
 export const recentHistory = async (wa: string, n = 10) =>
-  ((await pool.query("SELECT direction, body FROM messages WHERE wa_id = $1 ORDER BY at DESC LIMIT $2", [wa, n]))
+  ((await pool.query("SELECT direction, body FROM messages WHERE wa_id = $1 AND direction IN ('in','out') ORDER BY at DESC LIMIT $2", [wa, n]))
     .rows as { direction: string; body: string }[]).reverse();
 
 // ---- Leads and team ------------------------------------------------------
@@ -155,7 +164,7 @@ export async function createLead(wa: string, name: string) {
      ON CONFLICT (wa_id) DO UPDATE SET name = COALESCE(NULLIF($2, ''), contacts.name)`, [wa, name, Date.now()]);
 }
 
-export async function updateLead(wa: string, patch: { lead_status?: string; assignee_id?: number | null; notes?: string }) {
+export async function updateLead(wa: string, patch: { lead_status?: string; assignee_id?: number | null; notes?: string; conv_status?: string; needs_human?: number; ai_draft?: string | null }) {
   const sets: string[] = []; const vals: unknown[] = [];
   for (const [k, v] of Object.entries(patch)) { vals.push(v); sets.push(`${k} = $${vals.length}`); }
   if (!sets.length) return false;
@@ -210,4 +219,46 @@ export async function acceptInvite(inv: Invite, name: string, passwordHash: stri
     await c.query("COMMIT");
     return m.rows[0].id as number;
   } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); }
+}
+
+// ---- Settings, AI log, notes, overview --------------------------------------
+export const getSettings = async () =>
+  Object.fromEntries((await pool.query("SELECT key, value FROM settings")).rows.map((r) => [r.key, r.value as string])) as Record<string, string>;
+export const setSetting = (k: string, v: string) =>
+  pool.query("INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2", [k, v]);
+
+export const logAi = (e: { wa_id?: string; action: string; input?: string; output?: string; error?: string }) =>
+  pool.query("INSERT INTO ai_log (wa_id, at, action, input, output, error) VALUES ($1,$2,$3,$4,$5,$6)",
+    [e.wa_id ?? null, Date.now(), e.action, e.input?.slice(0, 2000) ?? null, e.output?.slice(0, 4000) ?? null, e.error?.slice(0, 1000) ?? null]);
+export const listAiLog = async (n = 100) =>
+  (await pool.query(
+    `SELECT l.*, c.name FROM ai_log l LEFT JOIN contacts c ON c.wa_id = l.wa_id ORDER BY l.at DESC LIMIT $1`, [n])).rows;
+
+export async function saveNote(m: { id: string; wa_id: string; body: string; by: string; at: number }) {
+  await pool.query("INSERT INTO messages (id, wa_id, direction, body, by, at) VALUES ($1,$2,'note',$3,$4,$5)", [m.id, m.wa_id, m.body, m.by, m.at]);
+}
+
+export async function overview() {
+  const day = 24 * 3600 * 1000, now = Date.now();
+  const c = (await pool.query(
+    `SELECT
+       COUNT(*) FILTER (WHERE last_at > 0 AND conv_status = 'open')::int AS open,
+       COUNT(*) FILTER (WHERE last_at > 0 AND conv_status = 'open' AND assignee_id IS NULL)::int AS unassigned,
+       COUNT(*) FILTER (WHERE last_at > 0 AND conv_status = 'open' AND needs_human = 1)::int AS needs_person,
+       COUNT(*) FILTER (WHERE last_at > 0 AND conv_status = 'resolved')::int AS resolved,
+       COUNT(*) FILTER (WHERE ai_draft IS NOT NULL)::int AS drafts,
+       COUNT(*)::int AS contacts
+     FROM contacts`)).rows[0];
+  const perDay = (await pool.query(
+    `SELECT (($1::bigint - at) / $2)::int AS ago, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE direction = 'in')::int AS inn
+     FROM messages WHERE direction IN ('in','out') AND at > $1::bigint - 7 * $2::bigint GROUP BY 1`, [now, day])).rows;
+  const days = Array.from({ length: 7 }, (_, i) => ({ ago: 6 - i, total: 0, inbound: 0 }));
+  for (const r of perDay) { const d = days.find((x) => x.ago === r.ago); if (d) { d.total = r.n; d.inbound = r.inn; } }
+  const ai = (await pool.query(
+    `SELECT COUNT(*) FILTER (WHERE action = 'replied')::int AS replied, COUNT(*) FILTER (WHERE action = 'drafted')::int AS drafted,
+            COUNT(*) FILTER (WHERE action = 'handoff')::int AS handoff FROM ai_log WHERE at > $1`, [now - day])).rows[0];
+  const recent = (await pool.query(
+    `SELECT c.wa_id, c.name, c.last_at, c.needs_human, c.conv_status, (SELECT body FROM messages WHERE wa_id = c.wa_id AND direction IN ('in','out') ORDER BY at DESC LIMIT 1) AS preview
+     FROM contacts c WHERE c.last_at > 0 ORDER BY c.last_at DESC LIMIT 6`)).rows;
+  return { ...c, days, ai, recent };
 }

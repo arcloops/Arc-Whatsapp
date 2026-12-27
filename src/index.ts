@@ -3,7 +3,8 @@ import crypto from "node:crypto";
 import { config } from "./config.js";
 import * as db from "./db.js";
 import { sendTemplate, graphGet, sendText, markAsRead } from "./whatsapp.js";
-import { aiReply } from "./ai.js";
+import { aiReply, aiSettings } from "./ai.js";
+import { fetchSiteText } from "./site.js";
 import { checkCredentials, readSession, startSession, endSession, tooManyAttempts, recordFailure, clearFailures } from "./session.js";
 import { sendInviteEmail, mailConfigured } from "./mail.js";
 import { hashPassword, verifyPassword, DUMMY_HASH } from "./passwords.js";
@@ -84,7 +85,7 @@ async function storeWebhook(body: any): Promise<string[]> {
         });
         if (!fresh) continue; // Meta retried a message we already have
         markAsRead(m.id);
-        if (config.autoReply && kind === "text") toAnswer.add(m.from);
+        if (kind === "text") toAnswer.add(m.from); // answerWithAi checks the AI mode and the chat switch
       }
     }
   }
@@ -93,11 +94,26 @@ async function storeWebhook(body: any): Promise<string[]> {
 
 async function answerWithAi(waId: string) {
   const contact = await db.getContact(waId);
-  if (contact?.ai_paused) return;
-  const reply = await aiReply(waId);
-  if (!reply) return;
-  const id = await sendText(waId, reply);
-  await db.saveOutbound({ id, wa_id: waId, body: reply, by: "ai", at: Date.now() });
+  if (!contact || contact.ai_paused) return;
+  const settings = await aiSettings();
+  if (settings.mode === "off") return;
+  const r = await aiReply(waId, settings);
+  if (r.error) { if (config.anthropicKey) await db.logAi({ wa_id: waId, action: "error", input: r.input, error: r.error }); return; }
+  if (r.handoff) {
+    await db.updateLead(waId, { needs_human: 1 });
+    await db.saveNote({ id: "note_" + crypto.randomUUID(), wa_id: waId, body: "AI handed this chat to a person.", by: "ai", at: Date.now() });
+    await db.logAi({ wa_id: waId, action: "handoff", input: r.input });
+    return;
+  }
+  if (!r.text) return;
+  if (settings.mode === "auto") {
+    const id = await sendText(waId, r.text);
+    await db.saveOutbound({ id, wa_id: waId, body: r.text, by: "ai", at: Date.now() });
+    await db.logAi({ wa_id: waId, action: "replied", input: r.input, output: r.text });
+  } else {
+    await db.updateLead(waId, { ai_draft: r.text });
+    await db.logAi({ wa_id: waId, action: "drafted", input: r.input, output: r.text });
+  }
 }
 
 // ---- Sign-in (cookie session) -------------------------------------------
@@ -179,12 +195,65 @@ app.post("/api/invite/:token/accept", async (req, res) => {
 
 app.use("/api", requireApi);
 app.get("/api/me", (req, res) => { const w = whoOf(req); res.json({ id: w.id, name: w.name, username: w.username, role: w.role, owner: config.adminUser }); });
-app.get("/api/status", (_req, res) =>
-  res.json({ connected: !!(config.token && config.phoneNumberId), autoReply: config.autoReply && !!config.anthropicKey }));
+app.get("/api/status", async (_req, res) => {
+  const a = await aiSettings();
+  res.json({ connected: !!(config.token && config.phoneNumberId), ai: { mode: a.mode, key: !!config.anthropicKey } });
+});
+app.get("/api/overview", async (_req, res) => res.json(await db.overview()));
 app.get("/api/contacts", async (_req, res) => res.json(await db.listContacts()));
 app.get("/api/contacts/:wa/messages", async (req, res) => { await db.markRead(req.params.wa); res.json(await db.listMessages(req.params.wa)); });
 app.post("/api/contacts/:wa/ai", async (req, res) => { await db.setAiPaused(req.params.wa, !!req.body.paused); res.json({ ok: true });
 });
+
+app.post("/api/contacts/:wa/note", async (req, res) => {
+  const text = String(req.body?.text ?? "").trim().slice(0, 2000);
+  if (!text) return res.status(400).json({ error: "Empty note" });
+  await db.saveNote({ id: "note_" + crypto.randomUUID(), wa_id: req.params.wa, body: text, by: whoOf(req).name, at: Date.now() });
+  res.json({ ok: true });
+});
+
+// Ask the AI for a suggested reply right now (the agent still decides whether to send it).
+app.post("/api/contacts/:wa/draft", async (req, res) => {
+  if (!config.anthropicKey) return res.status(409).json({ error: "The AI is not connected yet. An admin needs to add an Anthropic key." });
+  const r = await aiReply(req.params.wa);
+  if (r.error) return res.status(409).json({ error: r.error });
+  if (r.handoff) return res.status(200).json({ text: null, handoff: true });
+  await db.updateLead(req.params.wa, { ai_draft: r.text });
+  await db.logAi({ wa_id: req.params.wa, action: "drafted", input: r.input, output: r.text ?? "" });
+  res.json({ text: r.text });
+});
+
+// ---- AI knowledge and settings (admins) -----------------------------------------
+const AI_KEYS = { mode: "ai_mode", business: "ai_business", website: "ai_website", products: "ai_products", instructions: "ai_instructions" } as const;
+app.get("/api/ai", adminOnly, async (_req, res) => {
+  const a = await aiSettings();
+  res.json({ ...a, websiteText: a.websiteText ? a.websiteText.slice(0, 1200) + (a.websiteText.length > 1200 ? " …" : "") : "", model: config.aiModel, key: !!config.anthropicKey });
+});
+app.put("/api/ai", adminOnly, async (req, res) => {
+  const b = req.body ?? {};
+  if ("mode" in b && !["off", "suggest", "auto"].includes(b.mode)) return res.status(400).json({ error: "Mode must be off, suggest or auto." });
+  if (b.mode && b.mode !== "off" && !config.anthropicKey) return res.status(409).json({ error: "Add an Anthropic key on the server first, then turn the AI on." });
+  const limits: Record<string, number> = { business: 4000, website: 300, products: 60000, instructions: 3000 };
+  for (const k of Object.keys(AI_KEYS) as (keyof typeof AI_KEYS)[]) {
+    if (!(k in b)) continue;
+    const v = String(b[k] ?? "").slice(0, limits[k] ?? 20);
+    if (k === "website" && v && !/^https?:\/\//i.test(v)) return res.status(400).json({ error: "The website address must start with http:// or https://" });
+    await db.setSetting(AI_KEYS[k], v);
+    if (k === "website" && !v) { await db.setSetting("ai_website_text", ""); await db.setSetting("ai_website_at", "0"); }
+  }
+  res.json({ ok: true });
+});
+app.post("/api/ai/website", adminOnly, async (_req, res) => {
+  const url = (await aiSettings()).website;
+  if (!url) return res.status(400).json({ error: "Save the website address first." });
+  try {
+    const text = await fetchSiteText(url);
+    if (text.length < 80) return res.status(422).json({ error: "The site had almost no readable text." });
+    await db.setSetting("ai_website_text", text); await db.setSetting("ai_website_at", String(Date.now()));
+    res.json({ ok: true, chars: text.length });
+  } catch (e: any) { res.status(422).json({ error: e.message || "Could not read that website." }); }
+});
+app.get("/api/ai/log", adminOnly, async (_req, res) => res.json(await db.listAiLog(100)));
 
 // ---- Leads and team ---------------------------------------------------
 app.get("/api/team", async (_req, res) => res.json(await db.listTeam()));
@@ -262,7 +331,12 @@ app.post("/api/contacts", async (req, res) => {
 
 app.patch("/api/contacts/:wa", async (req, res) => {
   const b = req.body ?? {};
-  const patch: { lead_status?: string; assignee_id?: number | null; notes?: string } = {};
+  const patch: { lead_status?: string; assignee_id?: number | null; notes?: string; conv_status?: string; needs_human?: number; ai_draft?: string | null } = {};
+  if ("conv_status" in b) {
+    if (b.conv_status !== "open" && b.conv_status !== "resolved") return res.status(400).json({ error: "Status must be open or resolved." });
+    patch.conv_status = b.conv_status; if (b.conv_status === "resolved") { patch.needs_human = 0; patch.ai_draft = null; }
+  }
+  if (b.clear_draft) patch.ai_draft = null;
   if ("lead_status" in b) {
     if (!(db.LEAD_STATUSES as readonly string[]).includes(b.lead_status)) return res.status(400).json({ error: "Unknown status." });
     patch.lead_status = b.lead_status;
@@ -291,7 +365,7 @@ app.get("/api/connection", adminOnly, async (req, res) => {
   const out: any = {
     configured: { token: !!config.token, phoneNumberId: !!config.phoneNumberId, appSecret: !!config.appSecret, verifyToken: !!config.verifyToken, wabaId: !!config.wabaId },
     webhookUrl: `${req.protocol}://${req.get("host")}/webhook`,
-    webhook: hooks, activity: await db.activity(), autoReply: config.autoReply && !!config.anthropicKey,
+    webhook: hooks, activity: await db.activity(), ai: { mode: (await aiSettings()).mode, key: !!config.anthropicKey },
   };
   if (config.token && config.phoneNumberId) {
     try {
@@ -330,6 +404,7 @@ app.post("/api/contacts/:wa/send", async (req, res) => {
     const id = await sendText(req.params.wa, text);
     await db.saveOutbound({ id, wa_id: req.params.wa, body: text, by: "agent", at: Date.now() });
     await db.setAiPaused(req.params.wa, true); // a human replied: stop the bot in this chat
+    await db.updateLead(req.params.wa, { needs_human: 0, ai_draft: null, conv_status: "open" });
     res.json({ ok: true });
   } catch (e: any) {
     res.status(502).json({ error: e.message });
@@ -337,12 +412,20 @@ app.post("/api/contacts/:wa/send", async (req, res) => {
 });
 
 // Public: sign-in page and its fonts/logo. Everything else needs a session.
-app.use("/assets", express.static("public/assets", { maxAge: "7d" }));
+// Stylesheets and scripts are revalidated on every load so a redesign reaches everyone at once; fonts and logos can be cached.
+app.use("/assets", express.static("public/assets", {
+  maxAge: "7d",
+  setHeaders: (res, p) => { if (/\.(css|js)$/.test(p)) res.setHeader("Cache-Control", "no-cache"); },
+}));
 app.get("/login", async (req, res) => (await whoIs(req)) ? res.redirect("/") : res.sendFile("login.html", { root: "public" }));
-app.get("/", requirePage, (_req, res) => res.sendFile("index.html", { root: "public" }));
-app.get("/team", requirePage, (_req, res) => res.sendFile("team.html", { root: "public" }));
-app.get("/settings", requirePage, (_req, res) => res.sendFile("settings.html", { root: "public" }));
-app.get("/leads", requirePage, (_req, res) => res.sendFile("leads.html", { root: "public" }));
+const page = (name: string) => (_req: express.Request, res: express.Response) => { res.setHeader("Cache-Control", "no-cache"); res.sendFile(name + ".html", { root: "public" }); };
+app.get("/", requirePage, page("overview"));
+app.get("/inbox", requirePage, page("inbox"));
+app.get("/contacts", requirePage, page("contacts"));
+app.get("/leads", requirePage, (_req, res) => res.redirect("/contacts"));
+app.get("/ai", requirePage, page("ai"));
+app.get("/team", requirePage, page("team"));
+app.get("/settings", requirePage, page("settings"));
 
 app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const status = Number(err?.status ?? err?.statusCode);

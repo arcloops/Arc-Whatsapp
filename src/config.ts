@@ -18,6 +18,7 @@ export const config = {
   adminPassword: env("ADMIN_PASSWORD"),
   sessionSecret: env("SESSION_SECRET"),
   anthropicKey: env("ANTHROPIC_API_KEY"),
+  anthropicBase: env("ANTHROPIC_BASE_URL", "https://api.anthropic.com").replace(/\/+$/, ""),
   aiModel: env("AI_MODEL", "claude-haiku-5-5"),
   autoReply: env("AUTO_REPLY", "off") === "on",
 };

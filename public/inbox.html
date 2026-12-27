@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inbox · Omnigraam Desk</title><link rel="icon" href="/assets/logo/omnigraam-mark.svg"><link rel="stylesheet" href="/assets/desk.css"></head>
+<body data-page="inbox" data-title="Inbox">
+<main class="main" id="main" style="overflow:hidden">
+  <div class="inbox" id="inbox">
+    <section class="ilist" aria-label="Conversations">
+      <div class="tools">
+        <input class="input" id="q" type="search" placeholder="Search name or number" aria-label="Search conversations">
+        <div class="seg" id="seg" role="tablist"></div>
+        <select class="select sm" id="fstat" aria-label="Filter by status" style="width:100%"><option value="">Any status</option><option value="human">Needs a person</option><option value="ai">AI handled</option><option value="draft">Draft to approve</option></select>
+      </div>
+      <div class="rows" id="rows"></div>
+    </section>
+    <section class="thread" id="thread"><div class="empty-thread"><div><b>Select a conversation</b>Messages from customers appear on the left. Pick one to read and reply.</div></div></section>
+    <aside class="dpanel" id="dpanel" aria-label="Details"></aside>
+  </div>
+</main>
+<script src="/assets/shell.js"></script>
+<script>
+const { $, esc, api, send, toast, clock, initials, title, boot } = desk;
+let me, contacts = [], team = [], cur = null, msgs = [], tab = "all", mode = "reply", details = false, sig = "", lsig = "";
+const DAY = 24 * 3600 * 1000;
+const byId = (id) => contacts.find((c) => c.wa_id === id);
+
+function chipsFor(c) {
+  if (c.conv_status === "resolved") return '<span class="chip dark dot">Resolved</span>';
+  if (c.needs_human) return '<span class="chip hot dot">Needs a person</span>';
+  if (c.ai_draft) return '<span class="chip">Draft ready</span>';
+  if (c.last_by === "ai") return '<span class="chip">AI replied</span>';
+  return c.assignee_id == null ? '<span class="chip">Unassigned</span>' : `<span class="chip">${esc(c.assignee_name)}</span>`;
+}
+function visible() {
+  const q = $("#q").value.trim().toLowerCase(), f = $("#fstat").value;
+  return contacts.filter((c) => c.last_at > 0).filter((c) => {
+    const resolved = c.conv_status === "resolved";
+    if (tab === "resolved" ? !resolved : resolved) return false;
+    if (tab === "mine" && !(me.id != null && c.assignee_id === me.id)) return false;
+    if (tab === "unassigned" && c.assignee_id != null) return false;
+    if (f === "human" && !c.needs_human) return false;
+    if (f === "ai" && c.last_by !== "ai") return false;
+    if (f === "draft" && !c.ai_draft) return false;
+    return !q || title(c).toLowerCase().includes(q) || c.wa_id.includes(q.replace(/\D/g, "") || "\0");
+  });
+}
+function renderSeg() {
+  const live = contacts.filter((c) => c.last_at > 0), open = live.filter((c) => c.conv_status !== "resolved");
+  const n = { all: open.length, mine: open.filter((c) => me.id != null && c.assignee_id === me.id).length, unassigned: open.filter((c) => c.assignee_id == null).length, resolved: live.length - open.length };
+  $("#seg").innerHTML = [["all", "All"], ["mine", "Mine"], ["unassigned", "Unassigned"], ["resolved", "Resolved"]].map(([k, l]) => `<button role="tab" class="${tab === k ? "on" : ""}" data-t="${k}">${l}<b>${n[k]}</b></button>`).join("");
+  const unread = open.filter((c) => c.unread > 0).length, b = $("#navBadge"); b.hidden = !unread; b.textContent = unread;
+}
+function renderList() {
+  const rows = $("#rows"), top = rows.scrollTop, list = visible();
+  const s = JSON.stringify([list.map((c) => [c.wa_id, c.last_at, c.unread, c.conv_status, c.needs_human, !!c.ai_draft, c.last_by, c.assignee_id, c.preview, c.name]), cur, tab]);
+  renderSeg(); if (s === lsig) return; lsig = s;
+  rows.innerHTML = list.length ? list.map((c) => `<div class="crow ${c.wa_id === cur ? "sel" : ""} ${c.unread ? "unread" : ""}" data-id="${esc(c.wa_id)}" role="button" tabindex="0">
+      <div class="avatar">${esc(initials(title(c)))}<span class="ch">WA</span></div>
+      <div class="t"><div class="l1"><span class="nm">${esc(title(c))}${c.unread ? `<span class="un">${c.unread}</span>` : ""}</span><span class="tm">${clock(c.last_at)}</span></div>
+      <div class="pv">${c.last_by === "agent" || c.last_by === "ai" ? "You: " : ""}${esc(c.preview || "")}</div>${chipsFor(c)}</div></div>`).join("")
+    : `<div class="empty"><b>${tab === "resolved" ? "Nothing resolved yet" : "No conversations here"}</b>${contacts.length ? "Try another tab or clear the filter." : "Customers who message your WhatsApp number show up here."}</div>`;
+  rows.scrollTop = top;
+}
+
+function teamOpts(sel) {
+  const admin = me.role === "admin";
+  return `<option value="">Unassigned</option>` + team.map((m) => `<option value="${m.id}" ${m.id === sel ? "selected" : ""} ${admin || m.id === me.id ? "" : "disabled"}>${m.id === me.id ? "Me (" + esc(m.name) + ")" : esc(m.name)}</option>`).join("");
+}
+const locked = (c) => me.role !== "admin" && c.assignee_id != null && c.assignee_id !== me.id;
+function windowInfo(c) {
+  const left = DAY - (Date.now() - (c.last_inbound_at || 0));
+  return left > 0 ? { open: true, hrs: Math.max(1, Math.ceil(left / 3600000)) } : { open: false };
+}
+
+function openThread(id) {
+  cur = id; sig = ""; mode = "reply"; lsig = ""; const c = byId(id);
+  $("#inbox").classList.add("open");
+  $("#thread").innerHTML = `
+    <div class="thead">
+      <div class="who"><button class="btn ghost sm mback" id="back" aria-label="Back to list">‹</button><div class="avatar">${esc(initials(title(c)))}<span class="ch">WA</span></div>
+        <div style="min-width:0"><h2 id="hn"></h2><div class="muted small" id="hp"></div></div></div>
+      <div class="acts"><button class="switch" id="aiSw" aria-pressed="false" title="Let the AI answer this chat"><span>AI</span><span class="tr"></span></button>
+        <select class="select sm" id="asg" aria-label="Assign this chat"></select>
+        <button class="btn sm" id="res"></button><button class="btn ghost sm" id="detBtn">Details</button></div></div>
+    <div class="win" id="win"></div>
+    <div class="msgs" id="msgs"></div>
+    <div class="composer" id="comp">
+      <div class="ctabs"><button data-m="reply" class="on">Reply</button><button data-m="note">Private note</button></div>
+      <div id="sug"></div>
+      <textarea class="input" id="txt" rows="2" placeholder="Write a reply…" aria-label="Message"></textarea>
+      <div class="err" id="cerr" role="alert" style="margin:0;min-height:0"></div>
+      <div class="row"><button class="btn ghost sm" id="suggest">✦ Suggest a reply</button><button class="btn" id="go">Send</button></div>
+    </div>`;
+  paintHead(); paintDetails(); loadMsgs(true);
+}
+function paintHead() {
+  const c = byId(cur); if (!c) return;
+  $("#hn").textContent = title(c); $("#hp").textContent = "WhatsApp · +" + c.wa_id;
+  const on = !c.ai_paused, sw = $("#aiSw"); sw.classList.toggle("on", on); sw.setAttribute("aria-pressed", on);
+  const asg = $("#asg"); if (document.activeElement !== asg) { asg.innerHTML = teamOpts(c.assignee_id); asg.value = c.assignee_id ?? ""; }
+  asg.disabled = locked(c); asg.title = asg.disabled ? "Assigned to someone else. Ask an admin to reassign." : "";
+  $("#res").textContent = c.conv_status === "resolved" ? "Reopen" : "Resolve";
+  const w = windowInfo(c), win = $("#win");
+  win.className = "win" + (w.open ? "" : " closed");
+  win.innerHTML = w.open ? `<b>${w.hrs}h left</b> in the reply window. After that, WhatsApp only allows approved templates.` : `<b>Reply window closed.</b> The customer has to write again before you can send a free-text message.`;
+  $("#go").disabled = mode === "reply" && !w.open; $("#txt").disabled = mode === "reply" && !w.open;
+  $("#txt").placeholder = mode === "note" ? "Write a note only your team can see…" : w.open ? "Write a reply…" : "Reply window closed";
+  const s = $("#sug");
+  if (c.ai_draft && mode === "reply") { s.innerHTML = `<div class="sugg"><span><b>AI suggestion:</b></span><span class="tx">${esc(c.ai_draft)}</span><button id="use">Use</button><button id="dis">Dismiss</button></div>`; }
+  else s.innerHTML = "";
+  $("#suggest").hidden = mode !== "reply" || !me.status.ai.key;
+  $("#comp").classList.toggle("noteMode", mode === "note");
+  document.querySelectorAll(".ctabs button").forEach((b) => b.classList.toggle("on", b.dataset.m === mode));
+  $("#go").textContent = mode === "note" ? "Save note" : "Send";
+}
+function paintDetails() {
+  const c = byId(cur), p = $("#dpanel"); $("#inbox").classList.toggle("det", details);
+  if (!details || !c) { p.innerHTML = ""; return; }
+  if (p.contains(document.activeElement)) return;
+  p.innerHTML = `<h3>${esc(title(c))}</h3><div class="muted small" style="margin-bottom:10px">+${esc(c.wa_id)}</div>
+    <label class="l">Lead status</label><select class="select" id="dls" style="width:100%">${[["new","New"],["contacted","Contacted"],["qualified","Qualified"],["won","Won"],["lost","Lost"]].map(([v,l]) => `<option value="${v}" ${c.lead_status === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <label class="l">Notes</label><textarea class="input" id="dnt" rows="6" placeholder="What was agreed, what to follow up on">${esc(c.notes || "")}</textarea>
+    <div style="margin-top:10px;display:flex;gap:8px;align-items:center"><button class="btn sm" id="dsv">Save notes</button><a class="link" href="/contacts">All contacts</a></div>`;
+}
+
+async function loadMsgs(scroll) {
+  if (!cur) return;
+  const id = cur, m = await api(`/contacts/${encodeURIComponent(id)}/messages`); if (id !== cur) return;
+  const s = JSON.stringify(m.map((x) => [x.id, x.status, x.error]));
+  if (s === sig && !scroll) return; sig = s; msgs = m;
+  const box = $("#msgs"), near = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  let html = "", last = "";
+  for (const x of m) {
+    const d = new Date(x.at).toDateString();
+    if (d !== last) { last = d; const n = new Date(); html += `<div class="day">${d === n.toDateString() ? "Today" : new Date(x.at).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}</div>`; }
+    const t = new Date(x.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    if (x.direction === "note") html += `<div class="note"><div class="who">Private note · ${x.by === "ai" ? "AI" : esc(x.by)} · ${t}</div><div class="bub">${esc(x.body)}</div></div>`;
+    else if (x.direction === "in") html += `<div class="m in"><div class="who">${esc(title(byId(id) || { wa_id: id }))} · ${t}</div><div class="bub">${esc(x.body)}</div></div>`;
+    else { const st = ({ sent: "Sent", delivered: "Delivered", read: "Read", failed: "Not delivered" })[x.status] || "";
+      html += `<div class="m out ${x.by === "ai" ? "ai" : ""}"><div class="who">${x.by === "ai" ? "AI assistant" : "Team"} · ${t}</div><div class="bub">${esc(x.body)}</div><div class="st">${st}</div>${x.error ? `<div class="why">Reason: ${esc(x.error)}</div>` : ""}</div>`; }
+  }
+  box.innerHTML = html || '<div class="empty">No messages yet.</div>';
+  if (scroll || near) box.scrollTop = box.scrollHeight;
+}
+
+async function refresh() {
+  const [c, t] = await Promise.all([api("/contacts"), api("/team")]); contacts = c; team = t;
+  renderList(); if (cur) { if (!byId(cur)) { cur = null; return; } paintHead(); paintDetails(); await loadMsgs(false); }
+}
+async function patch(body) { try { await send("PATCH", `/contacts/${encodeURIComponent(cur)}`, body); await refresh(); } catch (e) { toast(e.message); refresh(); } }
+
+document.addEventListener("click", async (e) => {
+  const t = e.target;
+  const row = t.closest(".crow"); if (row) { openThread(row.dataset.id); renderList(); return; }
+  const seg = t.closest("[data-t]"); if (seg) { tab = seg.dataset.t; lsig = ""; renderList(); return; }
+  if (t.closest("#back")) { $("#inbox").classList.remove("open"); return; }
+  if (t.closest("#aiSw")) { const c = byId(cur); try { await send("POST", `/contacts/${encodeURIComponent(cur)}/ai`, { paused: !c.ai_paused }); toast(c.ai_paused ? "AI will answer this chat." : "AI is off for this chat."); await refresh(); } catch (x) { toast(x.message); } return; }
+  if (t.closest("#res")) { const c = byId(cur); patch({ conv_status: c.conv_status === "resolved" ? "open" : "resolved" }); return; }
+  if (t.closest("#detBtn")) { details = !details; paintDetails(); return; }
+  const m = t.closest(".ctabs [data-m]"); if (m) { mode = m.dataset.m; paintHead(); $("#txt").focus(); return; }
+  if (t.closest("#use")) { $("#txt").value = byId(cur).ai_draft; $("#txt").focus(); patch({ clear_draft: true }); return; }
+  if (t.closest("#dis")) { patch({ clear_draft: true }); return; }
+  if (t.closest("#suggest")) { const b = $("#suggest"); b.disabled = true; b.textContent = "Thinking…"; try { const r = await send("POST", `/contacts/${encodeURIComponent(cur)}/draft`); if (r.handoff) toast("The AI thinks a person should answer this one."); await refresh(); } catch (x) { toast(x.message); } b.disabled = false; b.textContent = "✦ Suggest a reply"; return; }
+  if (t.closest("#go")) return submit();
+  if (t.closest("#dsv")) { try { await send("PATCH", `/contacts/${encodeURIComponent(cur)}`, { notes: $("#dnt").value, lead_status: $("#dls").value }); toast("Saved."); await refresh(); } catch (x) { toast(x.message); } }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "asg") patch({ assignee_id: e.target.value ? Number(e.target.value) : null });
+  if (e.target.id === "dls") patch({ lead_status: e.target.value });
+  if (e.target.id === "fstat") { lsig = ""; renderList(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.target.id === "txt" && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
+  if (e.target.classList?.contains("crow") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.target.click(); }
+});
+$("#q").addEventListener("input", () => { lsig = ""; renderList(); });
+async function submit() {
+  const box = $("#txt"), text = box.value.trim(); if (!text || box.disabled) return;
+  $("#cerr").textContent = ""; $("#go").disabled = true;
+  try {
+    await send("POST", `/contacts/${encodeURIComponent(cur)}/${mode === "note" ? "note" : "send"}`, { text });
+    box.value = ""; sig = ""; await refresh(); const m = $("#msgs"); m.scrollTop = m.scrollHeight;
+  } catch (e) { $("#cerr").textContent = e.message; }
+  paintHead();
+}
+(async () => {
+  try {
+    me = await boot(); await refresh();
+    const want = new URLSearchParams(location.search).get("chat");
+    if (want && byId(want)) { openThread(want); renderList(); }
+    setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 5000);
+  } catch (e) { $("#rows").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+})();
+</script></body></html>

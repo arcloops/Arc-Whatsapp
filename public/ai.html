@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI assistant · Omnigraam Desk</title><link rel="icon" href="/assets/logo/omnigraam-mark.svg"><link rel="stylesheet" href="/assets/desk.css"></head><body data-page="ai" data-title="AI assistant">
+<main class="main" id="main"><div class="page narrow">
+  <div id="denied" hidden class="card pad"><b>Only admins can change the AI assistant.</b><p class="muted">Ask an admin if the answers need fixing.</p></div>
+  <div id="body" hidden>
+    <div class="warnbar" id="nokey" hidden><b>The AI is not connected.</b> The server has no Anthropic key. Add <code>ANTHROPIC_API_KEY</code> in Railway, then come back. Everything you save here is kept.</div>
+    <div class="tabs" role="tablist" id="tabs"><button class="on" data-t="beh">How it behaves</button><button data-t="know">What it knows</button><button data-t="log">Activity</button></div>
+
+    <section id="beh" style="display:flex;flex-direction:column;gap:14px">
+      <div><h2 class="h2">When a customer writes</h2><p class="muted">You can also switch the AI off for a single chat from the inbox.</p></div>
+      <div class="modes" id="modes"></div>
+      <div><label class="l" for="rules" style="margin-top:0">House rules <span class="muted" style="font-weight:400">(optional)</span></label>
+        <textarea class="input" id="rules" rows="5" placeholder="For example: Always greet by first name. Never promise delivery dates. Reply in Bangla if the customer writes in Bangla."></textarea></div>
+      <div style="display:flex;gap:10px;align-items:center"><button class="btn" id="saveBeh">Save</button><span class="muted small" id="okBeh"></span></div>
+      <p class="muted small">The AI answers only from what you teach it on the next tab. If it can't answer, or the customer is upset or asks for a person, it stops and marks the chat <b>Needs a person</b>. It uses the model <code id="model"></code>.</p>
+    </section>
+
+    <section id="know" hidden style="display:none;flex-direction:column;gap:6px">
+      <h2 class="h2">About the business</h2><p class="muted">Who you are, what you sell, delivery and return rules, opening hours.</p>
+      <textarea class="input" id="biz" rows="7" maxlength="4000" placeholder="We sell…"></textarea>
+      <h2 class="h2" style="margin-top:18px">Website</h2><p class="muted">The desk reads your home page and a few key pages and keeps a short copy. The AI uses it to explain what you do.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><input class="input" id="site" placeholder="https://yourcompany.com" style="flex:1;min-width:220px"><button class="btn ghost" id="read">Save and read website</button></div>
+      <div class="muted small" id="siteState"></div><div class="err" id="siteErr" role="alert"></div>
+      <h2 class="h2" style="margin-top:18px">Products and prices</h2><p class="muted">The only source the AI uses for prices and stock. Paste a list or load a CSV file.</p>
+      <textarea class="input" id="prod" rows="9" placeholder="Name, price, stock, notes&#10;Ceramic mug (blue), 14, 23 in stock, ships in 2 to 4 days"></textarea>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label class="btn ghost sm" style="cursor:pointer">Load a CSV or text file<input type="file" id="file" accept=".csv,.txt,text/csv,text/plain" hidden></label><span class="muted small" id="prodCount"></span></div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:14px"><button class="btn" id="saveKnow">Save</button><span class="muted small" id="okKnow"></span></div>
+    </section>
+
+    <section id="log" hidden style="display:none"><div class="card scroll-x" id="logBox"></div></section>
+  </div>
+</div></main>
+<script src="/assets/shell.js"></script>
+<script>
+const { $, esc, api, send, toast, ago, boot } = desk;
+let ai, tab = "beh", mode = "off";
+const MODES = [["off", "Off", "Your team answers every chat."], ["suggest", "Suggest replies", "The AI drafts an answer. Your team checks it and sends."], ["auto", "Reply automatically", "The AI answers on its own and hands hard questions to a person."]];
+function paintModes() { $("#modes").innerHTML = MODES.map(([k, t, d]) => `<button class="mode ${mode === k ? "on" : ""}" data-mode="${k}"><b>${t}</b><span>${d}</span></button>`).join(""); }
+function show(t) {
+  tab = t; document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === t));
+  for (const id of ["beh", "know", "log"]) { const e = $("#" + id); e.hidden = id !== t; e.style.display = id === t ? "flex" : "none"; }
+  if (t === "log") loadLog();
+}
+async function loadLog() {
+  const rows = await api("/ai/log");
+  const label = { replied: "Replied", drafted: "Drafted", handoff: "Handed to a person", error: "Error" };
+  $("#logBox").innerHTML = rows.length ? `<table class="tbl"><thead><tr><th>When</th><th>Chat</th><th>Action</th><th>Customer said</th><th>AI answered</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="muted" style="white-space:nowrap">${ago(r.at)}</td><td>${r.wa_id ? `<a class="link" href="/inbox?chat=${encodeURIComponent(r.wa_id)}">${esc(r.name || "+" + r.wa_id)}</a>` : ""}</td><td><span class="chip ${r.action === "handoff" || r.action === "error" ? "hot" : ""}">${label[r.action] || esc(r.action)}</span></td><td style="max-width:240px">${esc(r.input || "")}</td><td style="max-width:300px">${esc(r.output || r.error || "")}</td></tr>`).join("")}</tbody></table>`
+    : '<div class="empty"><b>Nothing yet</b>Every AI reply, draft and handover is listed here.</div>';
+}
+function paintSite() { $("#siteState").textContent = ai.websiteText ? `Website read ${ago(ai.websiteAt)}: “${ai.websiteText.slice(0, 160)}…”` : ai.website ? "Saved. Press the button to read it." : ""; }
+$("#modes").addEventListener("click", (e) => { const b = e.target.closest("[data-mode]"); if (b) { mode = b.dataset.mode; paintModes(); } });
+$("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-t]"); if (b) show(b.dataset.t); });
+$("#saveBeh").onclick = async () => { $("#okBeh").textContent = ""; try { await send("PUT", "/ai", { mode, instructions: $("#rules").value }); $("#okBeh").textContent = "Saved."; toast("AI settings saved."); } catch (e) { toast(e.message); } };
+$("#saveKnow").onclick = async () => { $("#okKnow").textContent = ""; try { await send("PUT", "/ai", { business: $("#biz").value, products: $("#prod").value, website: $("#site").value.trim() }); $("#okKnow").textContent = "Saved."; toast("Saved."); } catch (e) { toast(e.message); } };
+$("#read").onclick = async () => {
+  $("#siteErr").textContent = ""; const b = $("#read"); b.disabled = true; b.textContent = "Reading…";
+  try { await send("PUT", "/ai", { website: $("#site").value.trim() }); const r = await send("POST", "/ai/website"); toast(`Read the website (${r.chars} characters).`); ai = await api("/ai"); paintSite(); } catch (e) { $("#siteErr").textContent = e.message; }
+  b.disabled = false; b.textContent = "Save and read website";
+};
+$("#file").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 60000) { toast("That file is over 60 KB. Trim it or split it."); return; } $("#prod").value = await f.text(); count(); toast("Loaded. Press Save to keep it."); };
+const count = () => ($("#prodCount").textContent = $("#prod").value.length.toLocaleString() + " of 60,000 characters");
+$("#prod").addEventListener("input", count);
+(async () => {
+  try {
+    const me = await boot(); if (me.role !== "admin") { $("#denied").hidden = false; return; }
+    ai = await api("/ai"); $("#body").hidden = false; $("#nokey").hidden = ai.key;
+    mode = ai.mode; paintModes(); $("#rules").value = ai.instructions; $("#biz").value = ai.business; $("#site").value = ai.website; $("#prod").value = ai.products; $("#model").textContent = ai.model; paintSite(); count(); show("beh");
+  } catch (e) { toast(e.message); }
+})();
+</script></body></html>
