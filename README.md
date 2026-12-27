@@ -3,7 +3,8 @@
 A small, WhatsApp-only inbox. It connects straight to Meta's **WhatsApp Cloud API** through your Business Portfolio (no Chatwoot).
 
 - Receives customer messages via a Meta webhook (signature verified, duplicates ignored)
-- Inbox page at `/` (password protected): conversation list, replies, unread counts, delivery status
+- Inbox at `/` behind a sign-in page (cookie session, 7 days, failed attempts rate-limited): conversation list with search and unread filter, replies, delivery status, a banner when the 24-hour reply window has closed; works on phones
+- Messages are saved **before** Meta is answered, so a database hiccup returns an error and Meta retries instead of losing the message
 - Optional AI auto-reply from `business.md` (off by default; pauses itself in a chat once a human replies)
 - PostgreSQL storage (`DATABASE_URL`); tables are created automatically on start
 
@@ -24,13 +25,15 @@ You need a Postgres database (`DATABASE_URL` in `.env`; on Railway use the Postg
 3. **WhatsApp → API Setup**: copy the **Phone number ID** → `WHATSAPP_PHONE_NUMBER_ID`. Use the test number first, or *Add phone number* for the real one (it must not be registered on the WhatsApp app/Business app).
 4. **App settings → Basic**: copy **App secret** → `META_APP_SECRET`.
 5. **Permanent token** (the one on API Setup expires in 24h): Business Settings → *Users → System users* → add a system user (Admin) → *Add assets* → your app (full control) and your WhatsApp account → *Generate token* with `whatsapp_business_messaging` and `whatsapp_business_management`, no expiry → `WHATSAPP_ACCESS_TOKEN`.
-6. **WhatsApp → Configuration → Webhook**: Callback URL `https://YOUR-HOST/webhook`, Verify token = your `WHATSAPP_VERIFY_TOKEN` → *Verify and save*, then subscribe to the **messages** field.
-7. Send a WhatsApp message to the number; it appears in the inbox. Log in with `ADMIN_USER` / `ADMIN_PASSWORD`.
+6. **Webhook**: in the app's *Use cases → Customize → Step 2. Production setup → Configure Webhooks*, set Callback URL `https://YOUR-HOST/webhook` and Verify token = your `WHATSAPP_VERIFY_TOKEN` → *Verify and save*, then subscribe to the **messages** field.
+   Meta only delivers real customer messages once the app is **published** (Live). While it is unpublished you only get test webhooks from the dashboard.
+7. Send a WhatsApp message to the number; it appears in the inbox. Sign in at `/login` with `ADMIN_USER` / `ADMIN_PASSWORD`.
 
 ## Rules to know
 
 - You can reply freely for **24 hours** after the customer's last message. After that WhatsApp requires an approved **template** (the inbox blocks free text then; template sending is the natural next feature).
-- Until the app is live and the business verified, you can only message numbers added as test recipients.
+- A WhatsApp number's webhook goes to one place: pointing it here stops another system (for example Chatwoot) from receiving that number's messages.
+- `SESSION_SECRET` (optional) signs the sign-in cookie. If unset it is derived from `ADMIN_PASSWORD` and `META_APP_SECRET`, so changing either signs everyone out.
 
 ## Auto-reply (optional)
 

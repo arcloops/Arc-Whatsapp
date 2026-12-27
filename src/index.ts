@@ -4,6 +4,7 @@ import { config } from "./config.js";
 import * as db from "./db.js";
 import { sendText, markAsRead } from "./whatsapp.js";
 import { aiReply } from "./ai.js";
+import { checkCredentials, isLoggedIn, startSession, endSession, tooManyAttempts, recordFailure, clearFailures } from "./session.js";
 
 const app = express();
 
@@ -27,13 +28,22 @@ function validSignature(req: any): boolean {
   return sig.length === expected.length && crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
 }
 
-app.post("/webhook", (req, res) => {
+app.post("/webhook", async (req, res) => {
   if (!validSignature(req)) return res.sendStatus(401);
-  res.sendStatus(200); // answer fast; Meta retries otherwise
-  handleWebhook(req.body).catch((e) => console.error("webhook error", e));
+  let toAnswer: string[];
+  try {
+    toAnswer = await storeWebhook(req.body); // save first...
+  } catch (e) {
+    console.error("webhook store failed", e);
+    return res.sendStatus(500); // ...so a database hiccup makes Meta retry instead of losing the message
+  }
+  res.sendStatus(200);
+  for (const waId of toAnswer) answerWithAi(waId).catch((e) => console.error("auto-reply failed", e));
 });
 
-async function handleWebhook(body: any) {
+// Saves statuses and inbound messages. Returns the chats that should get an AI reply.
+async function storeWebhook(body: any): Promise<string[]> {
+  const toAnswer = new Set<string>();
   for (const entry of body?.entry ?? []) {
     for (const change of entry.changes ?? []) {
       const v = change.value ?? {};
@@ -54,32 +64,54 @@ async function handleWebhook(body: any) {
         const fresh = await db.saveInbound({
           id: m.id, wa_id: m.from, name: names[m.from], body: text, kind, at: Number(m.timestamp) * 1000,
         });
-        if (!fresh) continue;
+        if (!fresh) continue; // Meta retried a message we already have
         markAsRead(m.id);
-
-        const contact = await db.getContact(m.from);
-        if (config.autoReply && !contact?.ai_paused && kind === "text") {
-          const reply = await aiReply(m.from);
-          if (reply) {
-            const id = await sendText(m.from, reply);
-            await db.saveOutbound({ id, wa_id: m.from, body: reply, by: "ai", at: Date.now() });
-          }
-        }
+        if (config.autoReply && kind === "text") toAnswer.add(m.from);
       }
     }
   }
+  return [...toAnswer];
 }
 
-// ---- Inbox (password protected) ----------------------------------------
-function auth(req: express.Request, res: express.Response, next: express.NextFunction) {
-  if (!config.adminPassword) return res.status(500).send("Set ADMIN_PASSWORD in .env");
-  const [u, p] = Buffer.from((req.get("authorization") ?? "").replace(/^Basic /, ""), "base64").toString().split(":");
-  const ok = (a: string, b: string) => a?.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
-  if (ok(u ?? "", config.adminUser) && ok(p ?? "", config.adminPassword)) return next();
-  res.set("WWW-Authenticate", 'Basic realm="WhatsApp desk"').sendStatus(401);
+async function answerWithAi(waId: string) {
+  const contact = await db.getContact(waId);
+  if (contact?.ai_paused) return;
+  const reply = await aiReply(waId);
+  if (!reply) return;
+  const id = await sendText(waId, reply);
+  await db.saveOutbound({ id, wa_id: waId, body: reply, by: "ai", at: Date.now() });
 }
 
-app.use("/api", auth);
+// ---- Sign-in (cookie session) -------------------------------------------
+app.set("trust proxy", 1); // behind Railway's proxy, so req.secure / req.ip are right
+
+function requireApi(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (isLoggedIn(req)) return next();
+  res.status(401).json({ error: "Not signed in" });
+}
+function requirePage(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (isLoggedIn(req)) return next();
+  res.redirect("/login");
+}
+
+app.post("/login", (req, res) => {
+  const ip = req.ip ?? "unknown";
+  if (!config.adminPassword) return res.status(500).json({ error: "The server has no ADMIN_PASSWORD set." });
+  if (tooManyAttempts(ip)) return res.status(429).json({ error: "Too many attempts. Try again in a few minutes." });
+  const user = String(req.body?.username ?? "");
+  const pass = String(req.body?.password ?? "");
+  if (!checkCredentials(user, pass)) {
+    recordFailure(ip);
+    return res.status(401).json({ error: "Wrong username or password." });
+  }
+  clearFailures(ip);
+  startSession(req, res, user);
+  res.json({ ok: true });
+});
+app.post("/logout", (req, res) => { endSession(req, res); res.json({ ok: true }); });
+
+app.use("/api", requireApi);
+app.get("/api/me", (req, res) => res.json({ user: isLoggedIn(req) }));
 app.get("/api/status", (_req, res) =>
   res.json({ connected: !!(config.token && config.phoneNumberId), autoReply: config.autoReply && !!config.anthropicKey }));
 app.get("/api/contacts", async (_req, res) => res.json(await db.listContacts()));
@@ -104,7 +136,10 @@ app.post("/api/contacts/:wa/send", async (req, res) => {
   }
 });
 
-app.use(auth, express.static("public"));
+// Public: sign-in page and its fonts/logo. Everything else needs a session.
+app.use("/assets", express.static("public/assets", { maxAge: "7d" }));
+app.get("/login", (req, res) => (isLoggedIn(req) ? res.redirect("/") : res.sendFile("login.html", { root: "public" })));
+app.get("/", requirePage, (_req, res) => res.sendFile("index.html", { root: "public" }));
 
 db.initDb().then(() => app.listen(config.port, () => console.log(`WhatsApp desk on :${config.port}`)))
   .catch((e) => { console.error("Database start failed:", e.message); process.exit(1); });

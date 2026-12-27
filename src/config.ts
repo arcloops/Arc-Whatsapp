@@ -12,6 +12,7 @@ export const config = {
   graphVersion: env("GRAPH_VERSION", "v21.0"),
   adminUser: env("ADMIN_USER", "admin"),
   adminPassword: env("ADMIN_PASSWORD"),
+  sessionSecret: env("SESSION_SECRET"),
   anthropicKey: env("ANTHROPIC_API_KEY"),
   aiModel: env("AI_MODEL", "claude-haiku-5-5"),
   autoReply: env("AUTO_REPLY", "off") === "on",

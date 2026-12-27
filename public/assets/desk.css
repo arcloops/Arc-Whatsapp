@@ -1,0 +1,26 @@
+@font-face { font-family: "Geist"; src: url("/assets/fonts/Geist-Variable.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("/assets/fonts/Inter-Variable.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+
+:root {
+  --charcoal: #38393B; --gray: #919191; --muted: #6B6C6E;
+  --border: #D9D9D9; --quiet: #F7F7F7; --white: #FFFFFF;
+  --head: "Geist", -apple-system, "Segoe UI", sans-serif;
+  --body: "Inter", -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--white); color: var(--charcoal); font: 400 15px/1.5 var(--body); -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { font-family: var(--head); color: var(--charcoal); margin: 0; }
+button, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--charcoal); outline-offset: 2px; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 20px; border: 1px solid var(--charcoal);
+  background: var(--charcoal); color: var(--white); font-weight: 500; cursor: pointer; border-radius: 0; }
+.btn:hover { opacity: .88; }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.ghost { background: var(--white); color: var(--charcoal); border-color: var(--border); height: 36px; padding: 0 14px; font-size: 13px; }
+.btn.ghost:hover { border-color: var(--charcoal); background: var(--white); }
+.link { background: none; border: 0; padding: 0; color: var(--charcoal); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.muted { color: var(--muted); }
+
+[hidden] { display: none !important; }
