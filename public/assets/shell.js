@@ -9,7 +9,11 @@
     campaigns: '<path d="M3 11v2a1 1 0 001 1h2l5 4V6L6 10H4a1 1 0 00-1 1z"/><path d="M15 9a4 4 0 010 6M18 6a8 8 0 010 12"/>',
     settings: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   };
-  const NAV = [["/", "Overview", "overview"], ["/inbox", "Inbox", "inbox"], ["/contacts", "Contacts", "contacts"], ["/campaigns", "Campaigns", "campaigns", 1], ["/ai", "AI assistant", "ai", 1], ["/team", "Team", "team"], ["/settings", "Settings", "settings", 1]];
+  // [path, label, icon, adminOnly, secondary]: secondary items move into "More" on phones.
+  const NAV = [["/", "Overview", "overview", 0, 0], ["/inbox", "Inbox", "inbox", 0, 0], ["/contacts", "Contacts", "contacts", 0, 0], ["/campaigns", "Campaigns", "campaigns", 1, 0], ["/ai", "AI assistant", "ai", 1, 1], ["/team", "Team", "team", 0, 1], ["/settings", "Settings", "settings", 1, 1]];
+  const DOTS = '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>';
+  const CHEV = '<path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/>';
+  if (localStorage.getItem("rail") === "compact") document.documentElement.classList.add("rail-compact");
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -32,14 +36,20 @@
     const main = $("#main");
     const shell = document.createElement("div"); shell.className = "shell";
     const rail = document.createElement("aside"); rail.className = "rail";
-    rail.innerHTML = NAV.map(([h, l, k, adm]) => `<a class="ni ${page === k ? "on" : ""} ${adm ? "adm" : ""}" href="${h}" title="${l}" aria-label="${l}"${page === k ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>${k === "inbox" ? '<span class="badge" id="navBadge" hidden></span>' : ""}</a>`).join("") +
-      `<div class="grow"></div><button class="me-btn" id="meBtn" aria-label="Account" title="Account">?</button>`;
+    const link = ([h, l, k, adm, sec]) => `<a class="ni ${page === k ? "on" : ""} ${adm ? "adm" : ""} ${sec ? "sec" : ""}" href="${h}" title="${l}" aria-label="${l}"${page === k ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg><span class="lb">${l}</span>${k === "inbox" ? '<span class="badge" id="navBadge" hidden></span>' : ""}</a>`;
+    rail.innerHTML = NAV.map(link).join("") +
+      `<button class="ni more-btn" id="moreBtn" aria-label="More" aria-haspopup="true"><svg viewBox="0 0 24 24" aria-hidden="true">${DOTS}</svg><span class="lb">More</span></button>` +
+      `<div class="grow"></div><button class="ni tog" id="railTog" aria-label="Collapse sidebar" title="Collapse or expand the sidebar"><svg viewBox="0 0 24 24" aria-hidden="true">${CHEV}</svg><span class="lb">Collapse</span></button>` +
+      `<button class="me-btn" id="meBtn" aria-label="Account" title="Account"><span class="av">?</span><span class="mt"><b id="meNameR"></b><i id="meRoleR"></i></span></button>`;
         const top = document.createElement("header"); top.className = "top";
     top.innerHTML = `<a href="/" aria-label="Arcloops home"><img class="logo" src="/assets/logo/arcloops-logo-01-full-color.svg" alt="Arcloops"></a><h1>${esc(heading)}</h1><a class="pill adm hide-m" id="aiPill" href="/ai"><i></i><span id="aiTxt">AI</span></a><a class="pill hide-m" id="conn" href="/settings"><i></i><span id="connTxt">Checking…</span></a>`;
     shell.append(top, rail, main); document.body.prepend(shell);
-    const menu = document.createElement("div"); menu.className = "me-menu"; menu.hidden = true; menu.innerHTML = `<div class="who"><b id="meName"></b><span id="meRole"></span></div><button id="out">Sign out</button>`;
+    const menu = document.createElement("div"); menu.className = "me-menu"; menu.hidden = true; menu.innerHTML = `<div class="mlinks">${NAV.filter((n) => n[4]).map((n) => `<a class="${n[3] ? "adm" : ""}" href="${n[0]}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n[2]]}</svg>${n[1]}</a>`).join("")}</div><div class="who"><b id="meName"></b><span id="meRole"></span></div><button id="out">Sign out</button>`;
     document.body.append(menu);
-    $("#meBtn").onclick = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; };
+    const toggleMenu = (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; };
+    $("#meBtn").onclick = toggleMenu; $("#moreBtn").onclick = toggleMenu;
+    $("#railTog").onclick = () => { const c = document.documentElement.classList.toggle("rail-compact"); localStorage.setItem("rail", c ? "compact" : "wide"); };
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") { menu.hidden = true; document.querySelectorAll(".back.open").forEach((m) => m.classList.remove("open")); } });
     document.addEventListener("click", (e) => { if (!menu.contains(e.target)) menu.hidden = true; });
     $("#out").onclick = async () => { await fetch("/logout", { method: "POST" }); location.href = "/login"; };
   }
@@ -51,7 +61,7 @@
     $("#conn").classList.toggle("on", st.connected); $("#connTxt").textContent = st.connected ? "WhatsApp connected" : "Not connected";
     const mode = st.ai.mode, on = mode !== "off" && st.ai.key;
     $("#aiPill").classList.toggle("on", on); $("#aiTxt").textContent = !st.ai.key ? "AI not connected" : mode === "auto" ? "AI replies" : mode === "suggest" ? "AI suggests" : "AI off";
-    $("#meBtn").textContent = initials(me.name); $("#meName").textContent = me.name; $("#meRole").textContent = (admin ? "Admin" : "Employee") + " · " + me.username;
+    $("#meBtn .av").textContent = initials(me.name); $("#meNameR").textContent = me.name; $("#meRoleR").textContent = admin ? "Admin" : "Employee"; $("#meName").textContent = me.name; $("#meRole").textContent = (admin ? "Admin" : "Employee") + " · " + me.username;
     me.status = st; return me;
   }
   window.desk = { $, esc, api, send, toast, ago, clock, initials, title, boot };

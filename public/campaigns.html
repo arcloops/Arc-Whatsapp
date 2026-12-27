@@ -1,43 +1,60 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=4"></head>
+<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=10"></head>
 <body data-page="campaigns" data-title="Campaigns">
 <main class="main" id="main"><div class="page">
   <div id="denied" hidden class="card pad"><b>Only admins can run campaigns.</b><p class="muted">Ask an admin to send messages to a list.</p></div>
-  <div id="body" hidden style="display:none;flex-direction:column;gap:16px">
+  <div id="body" hidden style="display:none;flex-direction:column;gap:18px">
+    <div class="pagehead">
+      <div><h2>Send WhatsApp messages in bulk</h2><p class="muted">Upload your contacts, choose an approved message, and send it to a whole list.</p></div>
+      <div class="acts"><button class="btn ghost" id="upBtn">Upload contacts</button><button class="btn" id="newC">New campaign</button></div>
+    </div>
+
+    <div class="steps3" id="steps">
+      <div class="step" id="st1"><span class="n">1</span><h3>Upload contacts</h3><p class="muted small" id="st1t">Paste numbers or load a CSV file.</p><button class="btn" id="st1b">Upload contacts</button></div>
+      <div class="step" id="st2"><span class="n">2</span><h3>Choose a message</h3><p class="muted small" id="st2t">Meta must approve a template before you can send it.</p><button class="btn ghost" id="st2b">Create template</button></div>
+      <div class="step" id="st3"><span class="n">3</span><h3>Send</h3><p class="muted small" id="st3t">Pick the list and the message, test it, then send.</p><button class="btn ghost" id="st3b">New campaign</button></div>
+    </div>
+
     <div class="warnbar"><b>Rules WhatsApp enforces.</b> Messages you start must use a Meta-approved template, and only go to people who agreed to hear from you. Anyone who replies STOP is removed automatically. A new number can reach about 250 different people a day until Meta raises the limit.</div>
+
     <div class="tabs" id="tabs" role="tablist"><button class="on" data-t="camp">Campaigns</button><button data-t="lists">Contact lists</button><button data-t="tpl">Templates</button></div>
 
     <section id="camp" style="display:flex;flex-direction:column;gap:12px">
-      <div style="display:flex;justify-content:space-between;align-items:center"><span class="muted" id="cSub"></span><button class="btn" id="newC">New campaign</button></div>
       <div class="card scroll-x" id="cBox"></div>
     </section>
 
-    <section id="lists" style="display:none;flex-direction:column;gap:14px">
-      <div class="card pad">
-        <h2 class="h2">Import contacts in bulk</h2>
-        <p class="muted">Paste numbers, one per line, with an optional name: <code>01712345678, Rahim</code>. Or load a CSV file with a phone column and an optional name column. Up to 5,000 at a time.</p>
-        <div style="display:grid;grid-template-columns:1fr 1fr 140px;gap:12px;margin-top:6px">
-          <div><label class="l" for="ln">List name</label><input class="input" id="ln" maxlength="80" placeholder="e.g. December customers"></div>
-          <div><label class="l" for="lf">Or load a file</label><input class="input" id="lf" type="file" accept=".csv,.txt,text/csv,text/plain" style="padding-top:8px"></div>
-          <div><label class="l" for="lcc">Country code</label><input class="input" id="lcc" value="880" inputmode="numeric"></div>
-        </div>
-        <label class="l" for="paste">Numbers</label>
-        <textarea class="input" id="paste" rows="7" placeholder="name,phone&#10;Rahim,01712345678&#10;Sara,+880 1812-345678"></textarea>
-        <div class="muted small" id="prev" style="margin-top:8px"></div>
-        <label style="display:flex;gap:10px;align-items:flex-start;margin-top:14px;cursor:pointer"><input type="checkbox" id="consent" style="margin-top:4px"><span><b>These people agreed to receive WhatsApp messages from us.</b><br><span class="muted small">Meta can restrict your number if you message people who did not opt in. Your name is saved as the person who confirmed it.</span></span></label>
-        <div style="display:flex;gap:10px;align-items:center;margin-top:14px"><button class="btn" id="imp">Import contacts</button><span class="muted small" id="impMsg"></span></div>
-        <div class="err" id="impErr" role="alert"></div>
-      </div>
+    <section id="lists" style="display:none;flex-direction:column;gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span class="muted">Each upload becomes a list you can send a campaign to.</span><button class="btn" id="upBtn2">Upload contacts</button></div>
       <div class="card scroll-x" id="lBox"></div>
     </section>
 
-    <section id="tpl" style="display:none;flex-direction:column;gap:14px">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span class="muted">Templates are the only messages WhatsApp lets you start. Meta reviews each new one, usually within minutes to a day.</span><span><button class="btn ghost" id="tRef">Refresh</button> <button class="btn" id="tNew">Create template</button></span></div>
+    <section id="tpl" style="display:none;flex-direction:column;gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span class="muted">Templates are the only messages WhatsApp lets you start. Meta reviews each new one, usually within minutes to a day.</span><span style="display:flex;gap:8px"><button class="btn ghost" id="tRef">Refresh</button><button class="btn" id="tNew">Create template</button></span></div>
       <div class="card scroll-x" id="tBox"></div>
     </section>
   </div>
 </div></main>
+
+<div class="back" id="im"><div class="modal" style="max-width:660px" role="dialog" aria-modal="true" aria-labelledby="imT">
+  <h2 id="imT">Upload contacts</h2>
+  <p class="muted">Add many people at once. You can upload up to 5,000 numbers at a time.</p>
+  <div id="imForm">
+    <label class="drop" id="drop" for="lf" style="margin-top:14px"><b>Choose a CSV file</b><span class="muted small">or drop it here · phone column and optional name column</span><input id="lf" type="file" accept=".csv,.txt,text/csv,text/plain"></label>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 4px;gap:10px;flex-wrap:wrap"><label class="l" for="paste" style="margin:0">Or paste numbers, one per line</label><a class="link small" id="sample" href="#" download="contacts-sample.csv">Download a sample file</a></div>
+    <textarea class="input" id="paste" rows="6" placeholder="name,phone&#10;Rahim,01712345678&#10;Sara,+880 1812-345678" style="height:auto;padding:10px 12px"></textarea>
+    <div id="prevBox" hidden style="margin-top:10px"><div class="small" id="prev"></div><div class="scroll-x"><table class="pvtbl" id="pvt"></table></div></div>
+    <div class="fgrid" style="margin-top:14px">
+      <div><label class="l" for="ln">List name</label><input class="input" id="ln" maxlength="80" placeholder="e.g. December customers"></div>
+      <div><label class="l" for="lcc">Country code for numbers starting with 0</label><input class="input" id="lcc" value="880" inputmode="numeric"></div>
+    </div>
+    <label style="display:flex;gap:10px;align-items:flex-start;margin-top:16px;cursor:pointer"><input type="checkbox" id="consent" style="margin-top:4px;width:18px;height:18px;flex:none"><span><b>These people agreed to receive WhatsApp messages from us.</b><br><span class="muted small">Meta can restrict your number if you message people who did not opt in. Your name is saved as the person who confirmed it.</span></span></label>
+    <div class="err" id="impErr" role="alert"></div>
+    <div class="row"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="imp">Import contacts</button></div>
+  </div>
+  <div id="imDone" hidden><div class="card pad" style="margin-top:14px;background:var(--quiet)"><b id="impMsg"></b><div class="muted small" id="impMsg2" style="margin-top:4px"></div></div>
+    <div class="row"><button class="btn ghost" data-close>Done</button><button class="btn" id="goCamp">Create a campaign for this list</button></div></div>
+</div></div>
 
 <div class="back" id="cm"><div class="modal" style="max-width:560px" role="dialog" aria-modal="true" aria-labelledby="cmT">
   <h2 id="cmT">New campaign</h2>
@@ -57,14 +74,14 @@
 
 <div class="back" id="tm"><div class="modal" style="max-width:520px" role="dialog" aria-modal="true" aria-labelledby="tT"><h2 id="tT">Create a template</h2>
   <label class="l" for="tn">Name</label><input class="input" id="tn" maxlength="60" placeholder="eid_offer_2026" autocapitalize="none">
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><div><label class="l" for="tc">Type</label><select class="select" id="tc" style="width:100%"><option value="MARKETING">Marketing (offers, news)</option><option value="UTILITY">Utility (orders, updates)</option></select></div>
+  <div class="fgrid"><div><label class="l" for="tc">Type</label><select class="select" id="tc" style="width:100%"><option value="MARKETING">Marketing (offers, news)</option><option value="UTILITY">Utility (orders, updates)</option></select></div>
   <div><label class="l" for="tl">Language</label><select class="select" id="tl" style="width:100%"><option value="en_US">English (US)</option><option value="en">English</option><option value="bn">Bangla</option></select></div></div>
   <label class="l" for="tb">Message</label><textarea class="input" id="tb" rows="5" maxlength="1024" placeholder="Hi {{1}}, our Eid sale starts today. Reply here to order."></textarea>
   <div class="muted small" style="margin-top:6px">Use <code>{{1}}</code>, <code>{{2}}</code> for names or details that change per person.</div>
   <div id="tex"></div><div class="err" id="terr" role="alert"></div>
   <div class="row"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="tsub">Submit to Meta for review</button></div></div></div>
 
-<script src="/assets/shell.js?v=4"></script>
+<script src="/assets/shell.js?v=10"></script>
 <script>
 const { $, esc, api, send, toast, ago } = desk;
 const RATE = { MARKETING: 0.07, UTILITY: 0.004, AUTHENTICATION: 0.004 };
@@ -83,12 +100,12 @@ $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-
 /* ---- campaigns ---- */
 async function loadCamps() {
   camps = await api("/campaigns");
-  $("#cSub").textContent = camps.length ? camps.length + (camps.length === 1 ? " campaign" : " campaigns") : "";
   $("#cBox").innerHTML = camps.length ? `<table class="tbl"><thead><tr><th>Campaign</th><th class="hide-m">List</th><th>Status</th><th>Sent</th><th class="hide-m">Delivered</th><th>Failed</th><th></th></tr></thead><tbody>${camps.map((c) => { const s = c.stats, sent = s.sent + s.failed; return `<tr>
     <td><b>${esc(c.name)}</b><div class="muted small">${esc(c.template)} · ${ago(c.created_at)}</div></td><td class="hide-m">${esc(c.list_name || "Deleted list")}</td>
     <td><span class="chip ${chipFor[c.status] || ""}">${c.status[0].toUpperCase() + c.status.slice(1)}</span></td>
     <td>${sent} / ${s.total - s.skipped}</td><td class="hide-m">${s.delivered}</td><td>${s.failed + s.rejected ? "<b>" + (s.failed + s.rejected) + "</b>" : 0}</td><td class="right"><button class="link" data-view="${c.id}">Open</button></td></tr>`; }).join("")}</tbody></table>`
-    : '<div class="empty"><b>No campaigns yet</b>Import a contact list, pick an approved template and send.</div>';
+    : '<div class="empty"><b>No campaigns yet</b>Upload contacts, pick an approved template and send.</div>';
+  steps();
 }
 $("#cBox").addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) openDetail(Number(b.dataset.view)); });
 
@@ -101,7 +118,7 @@ async function paintDetail() {
   $("#dT").textContent = c.name; $("#dS").textContent = `${c.template} · ${c.status}${c.pause_reason ? " · " + c.pause_reason : ""}`;
   const tile = (k, v) => `<div class="tile" style="padding:10px 14px"><div class="k">${k}</div><div class="v" style="font-size:22px">${v}</div></div>`;
   $("#dB").innerHTML = `<div style="margin:14px 0"><div style="height:8px;background:var(--quiet);border:1px solid var(--border)"><div style="height:100%;width:${work ? Math.round(done / work * 100) : 0}%;background:var(--charcoal)"></div></div><div class="muted small" style="margin-top:4px">${done} of ${work} processed</div></div>
-    <div class="tiles" style="grid-template-columns:repeat(3,1fr)">${tile("Waiting", s.queued)}${tile("Sent", s.sent)}${tile("Delivered", s.delivered)}${tile("Read", s.read)}${tile("Failed", s.failed + s.rejected)}${tile("Skipped", s.skipped)}</div>
+    <div class="t3">${tile("Waiting", s.queued)}${tile("Sent", s.sent)}${tile("Delivered", s.delivered)}${tile("Read", s.read)}${tile("Failed", s.failed + s.rejected)}${tile("Skipped", s.skipped)}</div>
     ${c.problems.length ? `<h3 style="margin:16px 0 6px;font-size:14px">Not sent or not delivered</h3><div class="card scroll-x" style="max-height:220px;overflow:auto"><table class="tbl"><tbody>${c.problems.map((p) => `<tr><td>${esc(p.name || "+" + p.wa_id)}<div class="muted small">+${esc(p.wa_id)}</div></td><td><span class="chip">${esc(p.status)}</span></td><td class="small">${esc(p.error || "")}</td></tr>`).join("")}</tbody></table></div>` : ""}`;
   const a = [];
   if (c.status === "sending") a.push('<button class="btn ghost" data-act="pause">Pause</button>');
@@ -126,7 +143,7 @@ function preview() {
 }
 function paintVars() {
   const t = tpl(), n = nVars(t);
-  $("#vars").innerHTML = Array.from({ length: n }, (_, i) => `<div data-v style="margin-top:10px"><label class="l" style="margin:0 0 4px">Variable {{${i + 1}}}</label><div style="display:grid;grid-template-columns:200px 1fr;gap:8px"><select class="select"><option value="name">Contact's first name</option><option value="text">Same text for everyone</option></select><input class="input" placeholder="Used if there is no name"></div></div>`).join("");
+  $("#vars").innerHTML = Array.from({ length: n }, (_, i) => `<div data-v style="margin-top:10px"><label class="l" style="margin:0 0 4px">Variable {{${i + 1}}}</label><div class="vrow"><select class="select"><option value="name">Contact's first name</option><option value="text">Same text for everyone</option></select><input class="input" placeholder="Used if there is no name"></div></div>`).join("");
   document.querySelectorAll("#vars select").forEach((s) => s.onchange = () => { s.nextElementSibling.placeholder = s.value === "name" ? "Used if there is no name" : "Text to insert"; preview(); });
   preview();
 }
@@ -196,25 +213,51 @@ function parseInput() {
 }
 function norm(raw, cc) { let d = digits(raw); if (d.startsWith("00")) d = d.slice(2); else if (d.startsWith("0")) d = cc + d.slice(1); return d.length >= 8 && d.length <= 15 ? d : null; }
 function updatePreview() {
-  parsed = parseInput(); const cc = digits($("#lcc").value) || "880", seen = new Set(); let bad = 0, dup = 0;
-  for (const r of parsed) { const n = norm(r.phone, cc); if (!n) bad++; else if (seen.has(n)) dup++; else seen.add(n); }
-  $("#prev").textContent = parsed.length ? `${seen.size} valid numbers${dup ? ", " + dup + " duplicates" : ""}${bad ? ", " + bad + " look invalid and will be skipped" : ""}.` : "";
+  parsed = parseInput(); const cc = digits($("#lcc").value) || "880", seen = new Set(); let bad = 0, dup = 0; const rows = [];
+  for (const r of parsed) { const n = norm(r.phone, cc); if (!n) bad++; else if (seen.has(n)) dup++; else seen.add(n); if (rows.length < 5) rows.push({ name: r.name, n, ok: !!n && (rows.every((x) => x.n !== n)) }); }
+  $("#prevBox").hidden = !parsed.length;
+  $("#prev").innerHTML = parsed.length ? `<b>${seen.size.toLocaleString()} valid numbers</b>${dup ? ", " + dup + " duplicates removed" : ""}${bad ? ", <b>" + bad + " look invalid</b> and will be skipped" : ""}. First rows:` : "";
+  $("#pvt").innerHTML = rows.length ? `<tr><th>Name</th><th>Number we will use</th></tr>` + rows.map((r) => `<tr><td>${esc(r.name || "–")}</td><td>${r.n ? "+" + r.n : "<b>Invalid</b>"}</td></tr>`).join("") : "";
 }
 $("#paste").addEventListener("input", updatePreview); $("#lcc").addEventListener("input", updatePreview);
-$("#lf").onchange = async (e) => { const f = e.target.files[0]; if (!f) return; if (f.size > 1_000_000) { toast("That file is over 1 MB."); return; } $("#paste").value = await f.text(); if (!$("#ln").value) $("#ln").value = f.name.replace(/\.[^.]+$/, ""); updatePreview(); };
+async function loadFile(f) { if (!f) return; if (f.size > 1_000_000) { toast("That file is over 1 MB."); return; } $("#paste").value = await f.text(); if (!$("#ln").value) $("#ln").value = f.name.replace(/\.[^.]+$/, ""); updatePreview(); }
+$("#lf").onchange = (e) => loadFile(e.target.files[0]);
+const drop = $("#drop");
+["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => loadFile(e.dataTransfer.files[0]));
+$("#sample").onclick = (e) => { e.currentTarget.href = "data:text/csv;charset=utf-8," + encodeURIComponent("name,phone\nRahim Khan,01712345678\nSara Ahmed,+880 1812-345678\n"); };
+let lastList = null;
+function openUpload() { $("#imForm").hidden = false; $("#imDone").hidden = true; $("#impErr").textContent = ""; show("#im"); $("#ln").focus(); }
 $("#imp").onclick = async () => {
-  $("#impErr").textContent = ""; $("#impMsg").textContent = ""; updatePreview(); $("#imp").disabled = true;
+  $("#impErr").textContent = ""; updatePreview(); $("#imp").disabled = true;
   try {
     const r = await send("POST", "/lists/import", { rows: parsed, list: $("#ln").value, country: $("#lcc").value, consent: $("#consent").checked });
-    $("#impMsg").textContent = `Imported ${r.total} numbers: ${r.added} new, ${r.existing} already known${r.keptOptedOut ? ", " + r.keptOptedOut + " stay opted out" : ""}${r.invalid ? ", " + r.invalid + " invalid skipped" : ""}.`;
-    $("#paste").value = ""; $("#consent").checked = false; $("#prev").textContent = ""; await loadLists();
+    lastList = r.listId; $("#imForm").hidden = true; $("#imDone").hidden = false;
+    $("#impMsg").textContent = `${r.total.toLocaleString()} contacts added to "${$("#ln").value.trim()}"`;
+    $("#impMsg2").textContent = `${r.added} new, ${r.existing} already in your database${r.keptOptedOut ? ", " + r.keptOptedOut + " stay opted out" : ""}${r.duplicates ? ", " + r.duplicates + " duplicates removed" : ""}${r.invalid ? ", " + r.invalid + " invalid skipped" : ""}.`;
+    $("#paste").value = ""; $("#ln").value = ""; $("#consent").checked = false; updatePreview(); await loadLists(); showTab("lists");
   } catch (x) { $("#impErr").textContent = x.message; }
   $("#imp").disabled = false;
 };
+$("#goCamp").onclick = async () => { hide("#im"); await newCampaign(); if (lastList) { $("#cl").value = lastList; $("#cl").onchange(); } };
+$("#upBtn").onclick = $("#upBtn2").onclick = $("#st1b").onclick = openUpload;
+$("#st2b").onclick = () => { showTab("tpl"); $("#tNew").onclick(); };
+$("#st3b").onclick = () => newCampaign();
+function steps() {
+  const ready = lists.reduce((a, l) => a + l.opted_in, 0), ok = tpls.filter((t) => t.status === "APPROVED").length;
+  const set = (n, done, t) => { $("#st" + n).classList.toggle("done", done); $("#st" + n + "t").textContent = t; };
+  set(1, lists.length > 0, lists.length ? `${lists.length} ${lists.length === 1 ? "list" : "lists"}, ${ready.toLocaleString()} people can receive messages.` : "Paste numbers or load a CSV file.");
+  set(2, ok > 0, ok ? `${ok} approved ${ok === 1 ? "template" : "templates"} ready to use.` : "Meta must approve a template before you can send it.");
+  set(3, camps.length > 0, camps.length ? `${camps.length} ${camps.length === 1 ? "campaign" : "campaigns"} so far.` : lists.length && ok ? "You are ready to send." : "Needs a list and an approved template.");
+  $("#st1b").className = "btn" + (lists.length ? " ghost" : ""); $("#st2b").className = "btn" + (lists.length && !ok ? "" : " ghost"); $("#st3b").className = "btn" + (lists.length && ok ? "" : " ghost");
+  $("#st1b").textContent = lists.length ? "Upload more" : "Upload contacts";
+}
 async function loadLists() {
   lists = await api("/lists");
   $("#lBox").innerHTML = lists.length ? `<table class="tbl"><thead><tr><th>List</th><th>People</th><th class="hide-m">Can receive</th><th class="hide-m">Opted out</th><th></th></tr></thead><tbody>${lists.map((l) => `<tr><td><b>${esc(l.name)}</b><div class="muted small">${ago(Number(l.created_at))}</div></td><td>${l.members}</td><td class="hide-m">${l.opted_in}</td><td class="hide-m">${l.opted_out}</td><td class="right" style="white-space:nowrap"><button class="link" data-use="${l.id}">Start campaign</button> <button class="link" data-del="${l.id}" style="margin-left:10px">Delete list</button></td></tr>`).join("")}</tbody></table>`
-    : '<div class="empty"><b>No lists yet</b>Import contacts above to create your first list.</div>';
+    : '<div class="empty"><b>No lists yet</b>Press Upload contacts to add your first list.</div>';
+  steps();
 }
 $("#lBox").addEventListener("click", async (e) => {
   const u = e.target.closest("[data-use]"), d = e.target.closest("[data-del]");
@@ -226,6 +269,7 @@ $("#lBox").addEventListener("click", async (e) => {
 async function loadTpls() {
   try { tpls = await api("/templates"); } catch (e) { tpls = []; $("#tBox").innerHTML = `<div class="empty"><b>Could not load templates</b>${esc(e.message)}</div>`; throw e; }
   $("#tBox").innerHTML = tpls.length ? `<table class="tbl"><thead><tr><th>Template</th><th>Status</th><th class="hide-m">Type</th><th class="hide-m">Message</th></tr></thead><tbody>${tpls.map((t) => `<tr><td><b>${esc(t.name)}</b><div class="muted small">${esc(t.language)}</div></td><td><span class="chip ${t.status === "APPROVED" ? "dark" : t.status === "REJECTED" ? "hot" : ""}">${esc(t.status.toLowerCase())}</span></td><td class="hide-m">${esc(t.category.toLowerCase())}</td><td class="hide-m small" style="max-width:380px">${esc(t.body)}${t.hasMedia ? ' <span class="muted">(has media, not usable here)</span>' : ""}</td></tr>`).join("")}</tbody></table>` : '<div class="empty"><b>No templates yet</b>Create one and Meta will review it.</div>';
+  steps();
 }
 $("#tRef").onclick = () => loadTpls().catch((e) => toast(e.message));
 $("#tNew").onclick = () => { $("#terr").textContent = ""; $("#tn").value = ""; $("#tb").value = ""; $("#tex").innerHTML = ""; show("#tm"); };
@@ -239,7 +283,7 @@ $("#tsub").onclick = async () => {
   try {
     const me = await desk.boot(); if (me.role !== "admin") { $("#denied").hidden = false; return; }
     const b = $("#body"); b.hidden = false; b.style.display = "flex";
-    await Promise.all([loadLists(), loadCamps()]); loadTpls().catch(() => {});
+    await Promise.all([loadLists(), loadCamps()]); await loadTpls().catch(() => {}); steps(); if (/[?&]upload=1/.test(location.search)) openUpload();
   } catch (e) { toast(e.message); }
 })();
 </script></body></html>

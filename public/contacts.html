@@ -1,12 +1,13 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Contacts · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=4"></head><body data-page="contacts" data-title="Contacts">
+<title>Contacts · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=10"></head><body data-page="contacts" data-title="Contacts">
 <main class="main" id="main"><div class="page">
-  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-    <input class="input" id="q" type="search" placeholder="Search name or number" aria-label="Search contacts" style="max-width:300px">
+  <div class="ctools">
+    <input class="input" id="q" type="search" placeholder="Search name or number" aria-label="Search contacts">
     <select class="select" id="fs" aria-label="Filter by status"></select>
     <select class="select" id="fa" aria-label="Filter by owner"></select>
-    <span class="muted small" id="sub" style="margin-left:auto"></span>
+    <span class="muted small" id="sub"></span>
+    <a class="btn ghost" href="/campaigns?upload=1" id="bulkBtn">Bulk upload</a>
     <button class="btn" id="addBtn">Add contact</button>
   </div>
   <div class="card scroll-x" id="wrap"></div>
@@ -23,7 +24,7 @@
   <label class="l" for="lp">WhatsApp number</label><input class="input" id="lp" inputmode="tel" placeholder="8801712345678" autocomplete="off">
   <div class="muted small" style="margin-top:6px">Country code first, digits only. You can message them once they write to you.</div>
   <div class="err" id="lerr" role="alert"></div><div class="row"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn">Add contact</button></div></form></div></div>
-<script src="/assets/shell.js?v=4"></script>
+<script src="/assets/shell.js?v=10"></script>
 <script>
 const { $, esc, api, send, toast, clock, initials, title, boot } = desk;
 const ST = [["new","New"],["contacted","Contacted"],["qualified","Qualified"],["won","Won"],["lost","Lost"]];
