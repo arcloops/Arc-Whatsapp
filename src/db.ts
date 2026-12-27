@@ -51,6 +51,7 @@ export async function initDb() {
       expires_at BIGINT NOT NULL,
       accepted_at BIGINT
     );
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS error TEXT;
     ALTER TABLE team_members ADD COLUMN IF NOT EXISTS username TEXT;
     ALTER TABLE team_members ADD COLUMN IF NOT EXISTS password_hash TEXT;
     ALTER TABLE team_members ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'employee';
@@ -82,8 +83,8 @@ export async function saveOutbound(m: { id: string; wa_id: string; body: string;
      ON CONFLICT (wa_id) DO UPDATE SET last_at = EXCLUDED.last_at`, [m.wa_id, m.at]);
 }
 
-export const setStatus = (id: string, status: string) =>
-  pool.query("UPDATE messages SET status = $1 WHERE id = $2", [status, id]);
+export const setStatus = (id: string, status: string, error?: string) =>
+  pool.query("UPDATE messages SET status = $1, error = COALESCE($3, error) WHERE id = $2", [status, id, error ?? null]);
 
 export const listContacts = async () =>
   (await pool.query(

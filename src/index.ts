@@ -63,7 +63,12 @@ async function storeWebhook(body: any): Promise<string[]> {
       const names: Record<string, string> = {};
       for (const c of v.contacts ?? []) names[c.wa_id] = c.profile?.name;
 
-      for (const s of v.statuses ?? []) await db.setStatus(s.id, s.status);
+      for (const s of v.statuses ?? []) {
+        const e = s.errors?.[0];
+        const why = e ? `${e.code ?? ""} ${e.title ?? ""}${e.error_data?.details ? ": " + e.error_data.details : e.message ? ": " + e.message : ""}`.trim() : undefined;
+        if (why) console.error("message status error", s.id, s.status, why);
+        await db.setStatus(s.id, s.status, why);
+      }
 
       for (const m of v.messages ?? []) {
         const kind: string = m.type;

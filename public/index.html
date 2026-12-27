@@ -177,7 +177,7 @@ function renderMsgs(ms, force) {
     if (!prev || !sameDay(prev, m.at)) html += `<div class="day">${dayLabel(m.at)}</div>`;
     prev = m.at;
     const st = m.direction === "out" ? ({ sent: "Sent", delivered: "Delivered", read: "Read", failed: "Not delivered" }[m.status] || "") : "";
-    html += `<div class="m ${m.direction} ${m.status === "failed" ? "fail" : ""}">${esc(m.body)}<span class="meta">${m.by === "ai" ? "AI · " : ""}${new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${st ? " · " + st : ""}</span></div>`;
+    html += `<div class="m ${m.direction} ${m.status === "failed" ? "fail" : ""}">${esc(m.body)}<span class="meta">${m.by === "ai" ? "AI · " : ""}${new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}${st ? " · " + st : ""}</span>${m.error ? `<span class="meta">Reason: ${esc(m.error)}</span>` : ""}</div>`;
   }
   box.innerHTML = html || '<div class="blank">No messages yet.</div>';
   if (stick) box.scrollTop = box.scrollHeight;
