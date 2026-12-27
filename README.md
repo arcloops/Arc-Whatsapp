@@ -60,3 +60,15 @@ No volume is needed: messages live in Postgres and survive redeploys.
 - Role changes and removals apply on the next request. Removing someone unassigns their leads.
 - `PG_POOL_MAX` (optional) caps database connections; default 10.
 - `WHATSAPP_BUSINESS_ACCOUNT_ID` (optional): lets Settings show which apps are subscribed to the WhatsApp account.
+
+## Inviting teammates
+
+Team → Invite a teammate: enter an email and a role. The invitee opens the link, chooses their own name and password, and lands in the dashboard. They sign in later with that email. Links work once and expire after 7 days. Admins can revoke pending invites.
+
+Email delivery uses [Resend](https://resend.com). Set these on the server:
+
+- `RESEND_API_KEY`: your Resend API key
+- `MAIL_FROM`: sender on a domain you verified in Resend, for example `Arcloops Desk <desk@yourdomain.com>`
+- `PUBLIC_URL` (optional): the site address used in invite links
+
+Without them the Team page still creates the invite and shows the link once so you can send it yourself.

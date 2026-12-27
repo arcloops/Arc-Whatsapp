@@ -22,12 +22,21 @@ dl>:nth-last-child(-n+2){border-bottom:0} code{font-size:13px}
 <div class="box" style="overflow-x:auto"><table><thead><tr><th>Name</th><th class="hide-m">Username</th><th>Role</th><th class="hide-m">Leads</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="err" id="terr" role="alert"></div>
 <div id="adminOnly" hidden>
-<h2>Add a teammate</h2><p class="m">Share the username and password with them. They can't change it themselves yet, an admin can reset it here.</p>
+<h2>Invite a teammate</h2>
+<p class="m" id="inviteHint">Enter their email. They get a link, choose their own name and password, and go straight to the dashboard.</p>
+<form id="inv"><label for="ie">Email</label><input class="f" id="ie" type="email" autocomplete="off" placeholder="name@company.com">
+<label for="ir">Role</label><select class="select" id="ir" style="width:100%;height:42px"><option value="employee">Employee: inbox and leads, can take unassigned leads</option><option value="admin">Admin: also manages team, settings and reassigns any lead</option></select>
+<div style="margin-top:16px"><button class="btn" id="invGo" style="height:42px">Send invite</button></div></form>
+<div class="err" id="ierr" role="alert"></div>
+<div id="linkBox" hidden class="box" style="padding:14px;margin-top:12px"><b id="linkTitle"></b><div class="m" style="margin:6px 0 10px">Copy it and send it to them yourself. It is shown only now.</div><div style="display:flex;gap:8px"><input class="f" id="linkVal" readonly><button class="btn ghost" id="copy" style="height:42px">Copy</button></div></div>
+<div id="pendingW" hidden><h2>Pending invites</h2><div class="box" style="overflow-x:auto"><table><thead><tr><th>Email</th><th>Role</th><th class="hide-m">Expires</th><th></th></tr></thead><tbody id="pend"></tbody></table></div></div>
+<details style="margin-top:32px"><summary class="m" style="cursor:pointer">Create an account by hand instead</summary>
 <form id="f"><label for="tn">Name</label><input class="f" id="tn" maxlength="60" autocomplete="off">
 <label for="tu">Username</label><input class="f" id="tu" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
 <label for="tp">Password <span class="m">(at least 8 characters)</span></label><input class="f" id="tp" type="password" autocomplete="new-password">
-<label for="tr">Role</label><select class="select" id="tr" style="width:100%;height:42px"><option value="employee">Employee: inbox and leads, can take unassigned leads</option><option value="admin">Admin: also manages team, settings and reassigns any lead</option></select>
-<div style="margin-top:16px"><button class="btn" style="height:42px">Add teammate</button></div></form></div>
+<label for="tr">Role</label><select class="select" id="tr" style="width:100%;height:42px"><option value="employee">Employee</option><option value="admin">Admin</option></select>
+<div style="margin-top:16px"><button class="btn" style="height:42px">Add teammate</button></div></form></details>
+</div>
 </main><div class="toast" id="toast" role="status"></div>
 <script>const $=(s)=>document.querySelector(s);
 const esc=(s)=>String(s??"").replace(/[&<>"']/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -44,7 +53,19 @@ function render(){
  $("#rows").innerHTML=team.length?team.map((m)=>`<tr><td><b>${esc(m.name)}</b></td><td class="hide-m">${m.username?"@"+esc(m.username):"No login"}</td>
  <td>${me.role==="admin"?`<select class="select" data-role="${m.id}" aria-label="Role for ${esc(m.name)}" ${m.id===me.id?"disabled":""}><option value="employee" ${m.role==="employee"?"selected":""}>Employee</option><option value="admin" ${m.role==="admin"?"selected":""}>Admin</option></select>`:(m.role==="admin"?"Admin":"Employee")}</td>
  <td class="hide-m">${m.leads}</td><td style="text-align:right;white-space:nowrap">${me.role==="admin"?`<button class="link" data-pw="${m.id}">Reset password</button> ${m.id===me.id?"":`<button class="link" data-rm="${m.id}">Remove</button>`}`:""}</td></tr>`).join(""):'<tr><td colspan="5" class="m" style="padding:24px">No teammates yet.</td></tr>'}
-async function load(){team=await api("/team");render()}
+async function load(){team=await api("/team");render();if(me.role==="admin")await loadInvites()}
+let mailOn=false;
+async function loadInvites(){const r=await api("/team/invites");mailOn=r.emailConfigured;
+ $("#inviteHint").textContent=mailOn?"Enter their email. They get a link, choose their own name and password, and go straight to the dashboard.":"Enter their email to create an invite link. Email sending isn't set up yet (see the README), so you'll copy the link and send it yourself.";
+ $("#pendingW").hidden=!r.invites.length;
+ $("#pend").innerHTML=r.invites.map((i)=>`<tr><td>${esc(i.email)}</td><td>${i.role==="admin"?"Admin":"Employee"}</td><td class="hide-m m">${new Date(i.expires_at).toLocaleDateString([],{day:"numeric",month:"short"})}</td><td style="text-align:right"><button class="link" data-rev="${i.id}">Revoke</button></td></tr>`).join("")}
+$("#pend").addEventListener("click",async(e)=>{const b=e.target.closest("[data-rev]");if(!b)return;try{await send("DELETE","/team/invites/"+b.dataset.rev);await loadInvites()}catch(x){$("#ierr").textContent=x.message}});
+$("#inv").addEventListener("submit",async(e)=>{e.preventDefault();$("#ierr").textContent="";$("#linkBox").hidden=true;$("#invGo").disabled=true;
+ try{const r=await send("POST","/team/invites",{email:$("#ie").value,role:$("#ir").value});
+  if(r.emailed){toast("Invite emailed to "+$("#ie").value.trim()+".")}
+  else{$("#linkTitle").textContent=r.emailError?"The email could not be sent ("+r.emailError+"). Here is the invite link:":"Invite link for "+$("#ie").value.trim();$("#linkVal").value=r.link;$("#linkBox").hidden=false}
+  $("#ie").value="";await loadInvites()}catch(x){$("#ierr").textContent=x.message}$("#invGo").disabled=false});
+$("#copy").onclick=async()=>{$("#linkVal").select();try{await navigator.clipboard.writeText($("#linkVal").value);toast("Link copied.")}catch{document.execCommand("copy")}};
 $("#rows").addEventListener("change",async(e)=>{const s=e.target.closest("[data-role]");if(!s)return;try{await send("PATCH","/team/"+s.dataset.role,{role:s.value});await load()}catch(x){$("#terr").textContent=x.message;load()}});
 $("#rows").addEventListener("click",async(e)=>{$("#terr").textContent="";
  const pw=e.target.closest("[data-pw]"),rm=e.target.closest("[data-rm]");

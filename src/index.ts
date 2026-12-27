@@ -5,6 +5,7 @@ import * as db from "./db.js";
 import { sendTemplate, graphGet, sendText, markAsRead } from "./whatsapp.js";
 import { aiReply } from "./ai.js";
 import { checkCredentials, readSession, startSession, endSession, tooManyAttempts, recordFailure, clearFailures } from "./session.js";
+import { sendInviteEmail, mailConfigured } from "./mail.js";
 import { hashPassword, verifyPassword, DUMMY_HASH } from "./passwords.js";
 
 const app = express();
@@ -146,6 +147,31 @@ app.post("/login", async (req, res) => {
 });
 app.post("/logout", (req, res) => { endSession(req, res); res.json({ ok: true }); });
 
+// ---- Invites: public side (the invitee has no account yet) ------------------
+const sha = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+app.get("/invite/:token", (_req, res) => res.sendFile("invite.html", { root: "public" }));
+app.get("/api/invite/:token", async (req, res) => {
+  const inv = await db.findInvite(sha(req.params.token));
+  if (!inv) return res.status(404).json({ error: "This invite link is invalid, already used or expired. Ask an admin for a new one." });
+  res.json({ email: inv.email, role: inv.role, invited_by: inv.invited_by });
+});
+app.post("/api/invite/:token/accept", async (req, res) => {
+  const ip = req.ip ?? "unknown";
+  if (tooManyAttempts(ip)) return res.status(429).json({ error: "Too many attempts. Try again in a few minutes." });
+  const inv = await db.findInvite(sha(req.params.token));
+  if (!inv) { recordFailure(ip); return res.status(404).json({ error: "This invite link is invalid, already used or expired. Ask an admin for a new one." }); }
+  const name = String(req.body?.name ?? "").trim().slice(0, 60);
+  const password = String(req.body?.password ?? "");
+  if (!name) return res.status(400).json({ error: "Enter your name." });
+  if (password.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters." });
+  const id = await db.acceptInvite(inv, name, await hashPassword(password));
+  if (id === null) return res.status(409).json({ error: "This email already has an account, or the invite was just used. Try signing in." });
+  startSession(req, res, inv.email, id);
+  res.json({ ok: true });
+});
+
 app.use("/api", requireApi);
 app.get("/api/me", (req, res) => { const w = whoOf(req); res.json({ id: w.id, name: w.name, username: w.username, role: w.role, owner: config.adminUser }); });
 app.get("/api/status", (_req, res) =>
@@ -157,6 +183,30 @@ app.post("/api/contacts/:wa/ai", async (req, res) => { await db.setAiPaused(req.
 
 // ---- Leads and team ---------------------------------------------------
 app.get("/api/team", async (_req, res) => res.json(await db.listTeam()));
+
+app.get("/api/team/invites", adminOnly, async (_req, res) => res.json({ invites: await db.listInvites(), emailConfigured: mailConfigured() }));
+
+app.post("/api/team/invites", adminOnly, async (req, res) => {
+  const email = String(req.body?.email ?? "").trim().toLowerCase();
+  const role = req.body?.role === "admin" ? "admin" : "employee";
+  if (!EMAIL_RE.test(email) || email.length > 120) return res.status(400).json({ error: "Enter a valid email address." });
+  if (email === config.adminUser.toLowerCase() || (await db.getMemberByUsername(email))) return res.status(409).json({ error: "That email already has an account." });
+  const token = crypto.randomBytes(32).toString("base64url");
+  const who = whoOf(req);
+  await db.createInvite({ email, role, tokenHash: sha(token), invitedBy: who.name, ttlMs: 7 * 24 * 3600 * 1000 });
+  const base = config.publicUrl || `${req.protocol}://${req.get("host")}`;
+  const link = `${base}/invite/${token}`;
+  let emailed = false, emailError: string | undefined;
+  if (mailConfigured()) {
+    try { await sendInviteEmail(email, link, who.name, role); emailed = true; } catch (e: any) { emailError = e.message; }
+  }
+  res.json({ ok: true, link, emailed, emailError }); // the link is shown once so an admin can send it by hand if email is off
+});
+
+app.delete("/api/team/invites/:id", adminOnly, async (req, res) => {
+  await db.deleteInvite(Number(req.params.id));
+  res.json({ ok: true });
+});
 
 app.post("/api/team", adminOnly, async (req, res) => {
   const name = String(req.body?.name ?? "").trim().slice(0, 60);

@@ -45,7 +45,7 @@
       <p class="lede">Open the WhatsApp inbox for your team.</p>
       <form id="f" novalidate>
         <div class="field">
-          <label for="u">Username</label>
+          <label for="u">Email or username</label>
           <input class="input" id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
         </div>
         <div class="field">
@@ -79,7 +79,7 @@
   f.addEventListener("submit", async (e) => {
     e.preventDefault(); err.textContent = "";
     const username = f.username.value.trim(), password = p.value;
-    if (!username || !password) { err.textContent = "Enter your username and password."; return; }
+    if (!username || !password) { err.textContent = "Enter your email or username and your password."; return; }
     go.disabled = true; go.textContent = "Signing in…";
     try {
       const r = await fetch("/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }) });

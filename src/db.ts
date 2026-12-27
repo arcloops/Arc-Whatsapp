@@ -41,6 +41,16 @@ export async function initDb() {
     ALTER TABLE contacts ADD COLUMN IF NOT EXISTS assignee_id INTEGER;
     ALTER TABLE contacts ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT '';
     ALTER TABLE contacts ADD COLUMN IF NOT EXISTS created_at BIGINT NOT NULL DEFAULT 0;
+    CREATE TABLE IF NOT EXISTS invites (
+      id SERIAL PRIMARY KEY,
+      email TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'employee',
+      token_hash TEXT NOT NULL UNIQUE,
+      invited_by TEXT,
+      created_at BIGINT NOT NULL,
+      expires_at BIGINT NOT NULL,
+      accepted_at BIGINT
+    );
     ALTER TABLE team_members ADD COLUMN IF NOT EXISTS username TEXT;
     ALTER TABLE team_members ADD COLUMN IF NOT EXISTS password_hash TEXT;
     ALTER TABLE team_members ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'employee';
@@ -163,4 +173,40 @@ export async function activity() {
        COUNT(*) FILTER (WHERE status = 'failed')::int AS failed
      FROM messages`, [Date.now() - 24 * 3600 * 1000])).rows[0];
   return { last_in: r.last_in ?? null, last_out: r.last_out ?? null, in_24h: r.in_24h, out_24h: r.out_24h, failed: r.failed };
+}
+
+// ---- Invites ---------------------------------------------------------------
+export type Invite = { id: number; email: string; role: Role; invited_by: string | null; created_at: number; expires_at: number };
+
+export async function createInvite(i: { email: string; role: Role; tokenHash: string; invitedBy: string; ttlMs: number }) {
+  const now = Date.now();
+  // a newer invite replaces any pending one for the same email
+  await pool.query("DELETE FROM invites WHERE lower(email) = lower($1) AND accepted_at IS NULL", [i.email]);
+  const r = await pool.query(
+    `INSERT INTO invites (email, role, token_hash, invited_by, created_at, expires_at) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [i.email, i.role, i.tokenHash, i.invitedBy, now, now + i.ttlMs]);
+  return r.rows[0].id as number;
+}
+export const listInvites = async () =>
+  (await pool.query("SELECT id, email, role, invited_by, created_at, expires_at FROM invites WHERE accepted_at IS NULL ORDER BY created_at DESC")).rows as Invite[];
+export const deleteInvite = async (id: number) =>
+  ((await pool.query("DELETE FROM invites WHERE id = $1 AND accepted_at IS NULL", [id])).rowCount ?? 0) > 0;
+export const findInvite = async (tokenHash: string) =>
+  (await pool.query("SELECT id, email, role, invited_by, created_at, expires_at FROM invites WHERE token_hash = $1 AND accepted_at IS NULL AND expires_at > $2",
+    [tokenHash, Date.now()])).rows[0] as Invite | undefined;
+
+// Creates the member and burns the invite in one step; null if the invite was used meanwhile or the email is taken.
+export async function acceptInvite(inv: Invite, name: string, passwordHash: string): Promise<number | null> {
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    const used = await c.query("UPDATE invites SET accepted_at = $2 WHERE id = $1 AND accepted_at IS NULL RETURNING id", [inv.id, Date.now()]);
+    if (!used.rowCount) { await c.query("ROLLBACK"); return null; }
+    const m = await c.query(
+      `INSERT INTO team_members (name, username, password_hash, role, created_at) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING id`,
+      [name, inv.email.toLowerCase(), passwordHash, inv.role, Date.now()]);
+    if (!m.rowCount) { await c.query("ROLLBACK"); return null; }
+    await c.query("COMMIT");
+    return m.rows[0].id as number;
+  } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); }
 }
