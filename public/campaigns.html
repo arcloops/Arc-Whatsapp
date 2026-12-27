@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=10"></head>
+<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=11"></head>
 <body data-page="campaigns" data-title="Campaigns">
 <main class="main" id="main"><div class="page">
   <div id="denied" hidden class="card pad"><b>Only admins can run campaigns.</b><p class="muted">Ask an admin to send messages to a list.</p></div>
@@ -16,7 +16,7 @@
       <div class="step" id="st3"><span class="n">3</span><h3>Send</h3><p class="muted small" id="st3t">Pick the list and the message, test it, then send.</p><button class="btn ghost" id="st3b">New campaign</button></div>
     </div>
 
-    <div class="warnbar"><b>Rules WhatsApp enforces.</b> Messages you start must use a Meta-approved template, and only go to people who agreed to hear from you. Anyone who replies STOP is removed automatically. A new number can reach about 250 different people a day until Meta raises the limit.</div>
+    <div class="warnbar"><b>Rules WhatsApp enforces.</b> Messages you start must use a Meta-approved template, and only go to people who agreed to hear from you. Anyone who replies STOP is removed automatically. Meta also caps how many different people you can start a conversation with in 24 hours; see Messaging limits in WhatsApp Manager.</div>
 
     <div class="tabs" id="tabs" role="tablist"><button class="on" data-t="camp">Campaigns</button><button data-t="lists">Contact lists</button><button data-t="tpl">Templates</button></div>
 
@@ -81,7 +81,7 @@
   <div id="tex"></div><div class="err" id="terr" role="alert"></div>
   <div class="row"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="tsub">Submit to Meta for review</button></div></div></div>
 
-<script src="/assets/shell.js?v=10"></script>
+<script src="/assets/shell.js?v=11"></script>
 <script>
 const { $, esc, api, send, toast, ago } = desk;
 const RATE = { MARKETING: 0.07, UTILITY: 0.004, AUTHENTICATION: 0.004 };
