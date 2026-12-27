@@ -7,16 +7,10 @@
 <link rel="stylesheet" href="/assets/desk.css">
 <style>
   body { overflow: hidden; }
-  .app { display: grid; grid-template-columns: 360px minmax(0, 1fr); height: 100vh; }
+  .app { display: grid; grid-template-columns: 360px minmax(0, 1fr); height: calc(100vh - 56px); }
   /* ---- list ---- */
   .side { border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; background: var(--white); }
-  .top { padding: 18px 20px 14px; border-bottom: 1px solid var(--border); }
-  .brand { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-  .brand img { width: 112px; display: block; }
-  .who { display: flex; align-items: center; gap: 14px; font-size: 13px; }
-  .conn { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
-  .conn i { width: 8px; height: 8px; border: 1.5px solid var(--charcoal); border-radius: 50%; display: inline-block; }
-  .conn.on i { background: var(--charcoal); }
+  .top { padding: 18px 20px 12px; border-bottom: 1px solid var(--border); }
   h1 { font-size: 18px; font-weight: 600; margin-bottom: 12px; }
   .search { width: 100%; height: 40px; border: 1px solid var(--border); padding: 0 12px; background: var(--white); border-radius: 0; }
   .search:focus { outline: none; border-color: var(--charcoal); }
@@ -71,13 +65,14 @@
 </style>
 </head>
 <body>
+<header class="bar">
+  <img src="/assets/logo/arcloops-logo-01-full-color.svg" alt="Arcloops">
+  <nav class="nav" aria-label="Main"><a href="/" aria-current="page">Inbox</a><a href="/leads">Leads</a></nav>
+  <div class="end"><span class="me" id="me"></span><span class="conn" id="conn"><i></i><span id="connTxt">Checking…</span></span><button class="link" id="out">Sign out</button></div>
+</header>
 <div class="app" id="app">
   <aside class="side">
     <div class="top">
-      <div class="brand">
-        <img src="/assets/logo/arcloops-logo-01-full-color.svg" alt="Arcloops">
-        <div class="who"><span class="conn" id="conn"><i></i><span id="connTxt">Checking…</span></span><button class="link" id="out">Sign out</button></div>
-      </div>
       <h1>WhatsApp inbox</h1>
       <input class="search" id="q" type="search" placeholder="Search name or number" aria-label="Search conversations">
       <div class="tabs" role="tablist">
@@ -96,7 +91,7 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 const DAY = 24 * 3600 * 1000;
-let contacts = [], cur = null, filter = "all", status = {}, lastSig = "";
+let me = null, contacts = [], team = [], cur = null, filter = "all", status = {}, lastSig = "";
 
 async function api(path, opts) {
   const r = await fetch("/api" + path, opts);
@@ -122,16 +117,17 @@ const title = (c) => c.name || "+" + c.wa_id;
 /* ---------- list ---------- */
 function renderList() {
   const q = $("#q").value.trim().toLowerCase();
-  const unread = contacts.reduce((n, c) => n + (c.unread > 0 ? 1 : 0), 0);
+  const unread = contacts.reduce((n, c) => n + (c.last_at > 0 && c.unread > 0 ? 1 : 0), 0);
   $("#uc").textContent = unread ? `(${unread})` : "";
-  const rows = contacts.filter((c) => (filter === "all" || c.unread > 0) && (!q || title(c).toLowerCase().includes(q) || c.wa_id.includes(q.replace(/\D/g, "") || "\0")));
+  const rows = contacts.filter((c) => c.last_at > 0 && (filter === "all" || c.unread > 0) && (!q || title(c).toLowerCase().includes(q) || c.wa_id.includes(q.replace(/\D/g, "") || "\0")));
   $("#list").innerHTML = rows.length ? rows.map((c) => `
     <button class="row ${c.unread ? "unread" : ""}" data-id="${esc(c.wa_id)}" ${c.wa_id === cur ? 'aria-current="true"' : ""}>
       <div class="r1"><span class="nm">${esc(title(c))}</span><span class="tm">${listTime(c.last_at)}</span></div>
-      <div class="r2"><span class="pv">${esc(c.preview || "")}</span>${c.unread ? `<span class="badge" aria-label="${c.unread} unread">${c.unread}</span>` : ""}</div>
+      <div class="r2"><span class="pv">${c.assignee_name ? esc(c.assignee_name) + " · " : ""}${esc(c.preview || "")}</span>${c.unread ? `<span class="badge" aria-label="${c.unread} unread">${c.unread}</span>` : ""}</div>
     </button>`).join("")
     : `<div class="empty">${contacts.length ? "No conversations match." : "No messages yet. When a customer writes to your WhatsApp number, they appear here."}</div>`;
 }
+async function patchLead(p) { await api(`/contacts/${cur}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) }); await loadList(); }
 async function loadList() { contacts = await api("/contacts"); renderList(); if (cur) updateHeaderState(); }
 
 /* ---------- thread ---------- */
@@ -140,7 +136,7 @@ function openShell(c) {
   $("#main").innerHTML = `
     <div class="head">
       <div class="t"><h2 id="hn"></h2><div class="sub" id="hs"></div></div>
-      <div class="act"><button class="btn ghost" id="ai" hidden></button><button class="btn ghost back" id="back">Back</button></div>
+      <div class="act"><label class="muted" style="display:flex;align-items:center;gap:8px;font-size:13px">Assigned to <select class="select" id="asg" aria-label="Assigned to"></select></label><button class="btn ghost" id="ai" hidden></button><button class="btn ghost back" id="back">Back</button></div>
     </div>
     <div class="msgs" id="msgs" tabindex="0" aria-label="Messages"></div>
     <div class="win" id="win"><b>The 24-hour reply window has closed.</b> WhatsApp only allows free text within 24 hours of the customer's last message.</div>
@@ -154,6 +150,7 @@ function openShell(c) {
   t.addEventListener("input", () => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; });
   t.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#form").requestSubmit(); } });
   $("#form").addEventListener("submit", sendReply);
+  $("#asg").onchange = async (e) => { try { await patchLead({ assignee_id: e.target.value ? Number(e.target.value) : null }); } catch (err) { toast(err.message); updateHeaderState(); } };
   $("#ai").onclick = async () => { const c = contact(); await post(`/contacts/${cur}/ai`, { paused: !c.ai_paused }); await loadList(); };
 }
 function updateHeaderState() {
@@ -165,6 +162,10 @@ function updateHeaderState() {
   $("#t").disabled = !open; $("#send").disabled = !open;
   $("#t").placeholder = open ? "Write a reply" : "Replies are closed for this chat";
   $("#hint").style.display = open ? "block" : "none";
+  const asg = $("#asg"), admin = me?.role === "admin";
+  if (document.activeElement !== asg) { asg.innerHTML = `<option value="">Unassigned</option>` + team.map((m) => `<option value="${m.id}" ${admin || m.id === me?.id ? "" : "disabled"}>${esc(m.name)}</option>`).join(""); asg.value = c.assignee_id ?? ""; }
+  asg.disabled = !admin && c.assignee_id != null && c.assignee_id !== me?.id;
+  asg.title = asg.disabled ? "Assigned to someone else. Ask an admin to reassign." : "";
   const ai = $("#ai"); ai.hidden = !status.autoReply; ai.textContent = c.ai_paused ? "Resume AI replies" : "Pause AI replies";
 }
 function renderMsgs(ms, force) {
@@ -210,11 +211,15 @@ $("#out").onclick = async () => { await fetch("/logout", { method: "POST" }); lo
     status = await api("/status");
     $("#conn").classList.toggle("on", status.connected);
     $("#connTxt").textContent = status.connected ? "WhatsApp connected" : "Not connected";
+    me = await api("/me"); $("#me").innerHTML = `<b>${esc(me.name)}</b> · ${me.role === "admin" ? "Admin" : "Employee"}`;
+    team = await api("/team");
     await loadList();
+    const want = new URLSearchParams(location.search).get("chat");
+    if (want && contacts.some((c) => c.wa_id === want)) await openChat(want);
   } catch (e) { $("#list").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   setInterval(async () => {
     if (document.hidden) return;
-    try { await loadList(); if (cur) renderMsgs(await api(`/contacts/${cur}/messages`)); } catch {}
+    try { team = await api("/team"); await loadList(); if (cur) renderMsgs(await api(`/contacts/${cur}/messages`)); } catch {}
   }, 5000);
 })();
 </script>

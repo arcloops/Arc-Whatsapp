@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leads · WhatsApp Desk</title>
+<link rel="stylesheet" href="/assets/desk.css">
+<style>
+  body { overflow: auto; }
+  .page { display: flex; min-height: calc(100vh - 56px); }
+  .content { flex: 1; min-width: 0; padding: 28px 32px 48px; }
+  .titlebar { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -.01em; }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  .actions { display: flex; gap: 8px; }
+  .filters { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  .filters .search { flex: 1; min-width: 200px; max-width: 360px; height: 36px; border: 1px solid var(--border); padding: 0 12px; border-radius: 0; background: var(--white); }
+  .filters .search:focus { outline: none; border-color: var(--charcoal); }
+  .scroll { overflow-x: auto; border: 1px solid var(--border); }
+  table { width: 100%; border-collapse: collapse; min-width: 860px; }
+  th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 10px 14px; background: var(--quiet); border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: var(--quiet); }
+  tr.sel { background: var(--quiet); box-shadow: inset 3px 0 0 var(--charcoal); }
+  .who { cursor: pointer; background: none; border: 0; padding: 0; text-align: left; }
+  .who b { display: block; font-weight: 600; }
+  .who span { color: var(--muted); font-size: 13px; }
+  .last { color: var(--muted); font-size: 13px; max-width: 260px; }
+  .last div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .none { color: var(--muted); }
+  .empty { padding: 48px 24px; text-align: center; color: var(--muted); }
+  .empty h2 { font-size: 18px; color: var(--charcoal); margin-bottom: 6px; }
+  /* drawer */
+  .drawer { width: 380px; flex: none; border-left: 1px solid var(--border); padding: 24px; display: none; background: var(--white); }
+  .drawer.open { display: block; }
+  .drawer h2 { font-size: 20px; font-weight: 600; }
+  .drawer .num { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+  .drawer label { display: block; font-size: 13px; font-weight: 500; margin: 16px 0 6px; }
+  .drawer .select { width: 100%; height: 40px; }
+  .drawer textarea { width: 100%; min-height: 140px; border: 1px solid var(--border); padding: 10px 12px; border-radius: 0; resize: vertical; }
+  .drawer textarea:focus { outline: none; border-color: var(--charcoal); }
+  .drawer .row { display: flex; gap: 8px; margin-top: 14px; align-items: center; }
+  .saved { font-size: 13px; color: var(--muted); }
+  /* modal */
+  .back { position: fixed; inset: 0; background: rgba(56,57,59,.45); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
+  .back.open { display: flex; }
+  .modal { background: var(--white); border: 1px solid var(--charcoal); width: 100%; max-width: 440px; padding: 24px; max-height: 90vh; overflow: auto; }
+  .modal h2 { font-size: 20px; margin-bottom: 16px; }
+  .modal label { display: block; font-size: 13px; font-weight: 500; margin: 14px 0 6px; }
+  .modal input { width: 100%; height: 42px; border: 1px solid var(--border); padding: 0 12px; border-radius: 0; background: var(--white); }
+  .modal input:focus { outline: none; border-color: var(--charcoal); }
+  .modal .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
+  .err { min-height: 20px; margin-top: 10px; font-size: 14px; font-weight: 500; }
+  .err:not(:empty)::before { content: "! "; font-weight: 700; }
+  .team li { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--border); list-style: none; }
+  .team { margin: 0; padding: 0; }
+  .team small { color: var(--muted); display: block; }
+  .add { display: flex; gap: 8px; margin-top: 16px; }
+  .add input { flex: 1; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--charcoal); color: var(--white); padding: 10px 16px; font-size: 14px; display: none; max-width: 90vw; z-index: 20; }
+  @media (max-width: 1000px) { .drawer.open { position: fixed; inset: 56px 0 0 0; width: auto; z-index: 5; overflow: auto; } }
+  @media (max-width: 800px) { .content { padding: 20px 14px 40px; } }
+</style>
+</head>
+<body>
+<header class="bar">
+  <img src="/assets/logo/arcloops-logo-01-full-color.svg" alt="Arcloops">
+  <nav class="nav" aria-label="Main"><a href="/">Inbox</a><a href="/leads" aria-current="page">Leads</a></nav>
+  <div class="end"><span class="me" id="me"></span><span class="conn" id="conn"><i></i><span id="connTxt">Checking…</span></span><button class="link" id="out">Sign out</button></div>
+</header>
+
+<div class="page">
+  <main class="content">
+    <div class="titlebar">
+      <div><h1>Leads</h1><div class="sub" id="sub">Loading…</div></div>
+      <div class="actions"><button class="btn ghost" id="teamBtn">Team</button><button class="btn" id="addBtn" style="height:36px;padding:0 16px;font-size:13px">Add lead</button></div>
+    </div>
+    <div class="filters">
+      <input class="search" id="q" type="search" placeholder="Search name or number" aria-label="Search leads">
+      <select class="select" id="fs" aria-label="Filter by status"></select>
+      <select class="select" id="fa" aria-label="Filter by assignee"></select>
+    </div>
+    <div class="scroll" id="wrap"></div>
+  </main>
+
+  <aside class="drawer" id="drawer" aria-label="Lead details">
+    <h2 id="dn"></h2><div class="num" id="dp"></div>
+    <label for="ds">Status</label><select class="select" id="ds"></select>
+    <label for="da">Assigned to</label><select class="select" id="da"></select><div class="muted" id="dahint" style="font-size:12px;margin-top:6px"></div>
+    <label for="dnotes">Notes</label><textarea id="dnotes" placeholder="What was agreed, what to follow up on"></textarea>
+    <div class="row"><button class="btn" id="dsave" style="height:38px;padding:0 16px;font-size:13px">Save notes</button><a class="link" id="dchat" href="#">Open chat</a><span class="saved" id="dok"></span></div>
+    <div class="row"><button class="link" id="dclose">Close</button></div>
+  </aside>
+</div>
+
+<div class="back" id="teamModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="tt">
+  <h2 id="tt">Team</h2>
+  <p class="muted" style="margin:-8px 0 8px;font-size:13px">Admins manage the team and can reassign any lead. Employees use the inbox and leads, and can take unassigned leads. The owner account (<span id="owner"></span>) always has full access and isn't listed.</p>
+  <ul class="team" id="teamList"></ul>
+  <form id="teamForm" hidden>
+    <h3 style="font-size:15px;margin:20px 0 0">Add a teammate</h3>
+    <label for="tn">Name</label><input id="tn" maxlength="60" autocomplete="off">
+    <label for="tu">Username</label><input id="tu" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
+    <label for="tp">Password <span class="muted">(at least 8 characters)</span></label><input id="tp" type="password" autocomplete="new-password">
+    <label for="tr">Role</label><select class="select" id="tr" style="width:100%;height:42px"><option value="employee">Employee</option><option value="admin">Admin</option></select>
+    <div style="margin-top:16px"><button class="btn" style="height:40px">Add teammate</button></div>
+  </form>
+  <div class="err" id="terr" role="alert"></div>
+  <div class="row"><button class="btn ghost" data-close>Done</button></div>
+</div></div>
+
+<div class="back" id="leadModal"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="lt">
+  <h2 id="lt">Add lead</h2>
+  <form id="leadForm">
+    <label for="ln">Name <span class="muted">(optional)</span></label><input id="ln" maxlength="80" autocomplete="off">
+    <label for="lp">WhatsApp number</label><input id="lp" inputmode="tel" placeholder="8801712345678" autocomplete="off">
+    <div class="muted" style="font-size:12px;margin-top:6px">Country code first, digits only. You can message them once they write to you.</div>
+    <div class="err" id="lerr" role="alert"></div>
+    <div class="row"><button type="button" class="btn ghost" data-close>Cancel</button><button class="btn" style="height:36px;font-size:13px">Add lead</button></div>
+  </form>
+</div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const STATUSES = [["new","New"],["contacted","Contacted"],["qualified","Qualified"],["won","Won"],["lost","Lost"]];
+const label = Object.fromEntries(STATUSES);
+let leads = [], team = [], open = null, me = null;
+const isAdmin = () => me && me.role === "admin";
+
+async function api(path, opts) {
+  const r = await fetch("/api" + path, opts);
+  if (r.status === 401) { location.href = "/login"; throw new Error("signed out"); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "Request failed");
+  return j;
+}
+const send = (m, p, body) => api(p, { method: m, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 5000); }
+const when = (t) => { if (!t) return ""; const d = new Date(t), n = new Date(); return d.toDateString() === n.toDateString() ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { day: "numeric", month: "short" }); };
+const title = (c) => c.name || "+" + c.wa_id;
+const statusOpts = (sel) => STATUSES.map(([v, l]) => `<option value="${v}" ${v === sel ? "selected" : ""}>${l}</option>`).join("");
+const teamOpts = (sel, none = "Unassigned") => `<option value="">${none}</option>` + team.map((m) => `<option value="${m.id}" ${m.id === sel ? "selected" : ""} ${isAdmin() || m.id === me?.id ? "" : "disabled"}>${esc(m.name)}</option>`).join("");
+const locked = (c) => !isAdmin() && c.assignee_id != null && c.assignee_id !== me?.id;
+
+function renderFilters() {
+  const fs = $("#fs"), fa = $("#fa"), vs = fs.value, va = fa.value;
+  fs.innerHTML = `<option value="">All statuses</option>` + STATUSES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+  fa.innerHTML = `<option value="">Everyone</option><option value="none">Unassigned</option>` + team.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("");
+  fs.value = vs; fa.value = [...fa.options].some((o) => o.value === va) ? va : "";
+}
+function filtered() {
+  const q = $("#q").value.trim().toLowerCase(), fs = $("#fs").value, fa = $("#fa").value;
+  return leads.filter((c) =>
+    (!fs || c.lead_status === fs) &&
+    (!fa || (fa === "none" ? c.assignee_id == null : String(c.assignee_id) === fa)) &&
+    (!q || title(c).toLowerCase().includes(q) || c.wa_id.includes(q.replace(/\D/g, "") || "\0")));
+}
+function render() {
+  const rows = filtered(), un = leads.filter((c) => c.assignee_id == null).length;
+  $("#sub").textContent = `${leads.length} ${leads.length === 1 ? "lead" : "leads"} · ${un} unassigned`;
+  if (!rows.length) {
+    $("#wrap").innerHTML = `<div class="empty"><h2>${leads.length ? "No leads match" : "No leads yet"}</h2><p>${leads.length ? "Try clearing a filter." : "People who message your WhatsApp number appear here automatically. You can also add one by hand."}</p></div>`;
+    return;
+  }
+  $("#wrap").innerHTML = `<table><thead><tr><th>Lead</th><th>Status</th><th>Assigned to</th><th>Last message</th><th></th></tr></thead><tbody>${rows.map((c) => `
+    <tr data-id="${esc(c.wa_id)}" class="${c.wa_id === open ? "sel" : ""}">
+      <td><button class="who" data-open="${esc(c.wa_id)}"><b>${esc(title(c))}</b><span>${c.name ? "+" + esc(c.wa_id) : "No name yet"}</span></button></td>
+      <td><select class="select" data-f="lead_status" aria-label="Status for ${esc(title(c))}">${statusOpts(c.lead_status)}</select></td>
+      <td><select class="select" data-f="assignee_id" ${locked(c) ? "disabled" : ""} aria-label="Assigned to for ${esc(title(c))}">${teamOpts(c.assignee_id)}</select></td>
+      <td class="last">${c.last_at ? `<div>${esc(c.preview || "")}</div><div>${when(c.last_at)}</div>` : '<span class="none">No messages yet</span>'}</td>
+      <td style="text-align:right;white-space:nowrap">${c.last_at ? `<a class="link" href="/?chat=${encodeURIComponent(c.wa_id)}">Open chat</a>` : ""}</td>
+    </tr>`).join("")}</tbody></table>`;
+}
+async function load() { [leads, team] = await Promise.all([api("/contacts"), api("/team")]); renderFilters(); render(); if (open) fillDrawer(false); }
+
+/* ---- inline edits ---- */
+$("#wrap").addEventListener("change", async (e) => {
+  const sel = e.target.closest("select[data-f]"); if (!sel) return;
+  const id = sel.closest("tr").dataset.id, f = sel.dataset.f;
+  const val = f === "assignee_id" ? (sel.value ? Number(sel.value) : null) : sel.value;
+  try { await send("PATCH", `/contacts/${id}`, { [f]: val }); await load(); } catch (err) { toast(err.message); load(); }
+});
+$("#wrap").addEventListener("click", (e) => { const b = e.target.closest("[data-open]"); if (b) openDrawer(b.dataset.open); });
+
+/* ---- drawer ---- */
+function openDrawer(id) { open = id; fillDrawer(true); $("#drawer").classList.add("open"); render(); }
+function fillDrawer(withNotes) {
+  const c = leads.find((x) => x.wa_id === open); if (!c) { $("#drawer").classList.remove("open"); open = null; return; }
+  $("#dn").textContent = title(c); $("#dp").textContent = "+" + c.wa_id;
+  if (document.activeElement !== $("#ds")) $("#ds").innerHTML = statusOpts(c.lead_status);
+  if (document.activeElement !== $("#da")) $("#da").innerHTML = teamOpts(c.assignee_id);
+  $("#da").disabled = locked(c); $("#dahint").textContent = isAdmin() ? "" : (locked(c) ? "Assigned to someone else. Ask an admin to reassign." : "You can take unassigned leads or release your own.");
+  if (withNotes) { $("#dnotes").value = c.notes || ""; $("#dok").textContent = ""; }
+  $("#dchat").style.display = c.last_at ? "" : "none"; $("#dchat").href = "/?chat=" + encodeURIComponent(c.wa_id);
+}
+$("#ds").onchange = async (e) => { try { await send("PATCH", `/contacts/${open}`, { lead_status: e.target.value }); await load(); } catch (err) { toast(err.message); } };
+$("#da").onchange = async (e) => { try { await send("PATCH", `/contacts/${open}`, { assignee_id: e.target.value ? Number(e.target.value) : null }); await load(); } catch (err) { toast(err.message); } };
+$("#dsave").onclick = async () => { try { await send("PATCH", `/contacts/${open}`, { notes: $("#dnotes").value }); $("#dok").textContent = "Saved"; await load(); } catch (err) { toast(err.message); } };
+$("#dclose").onclick = () => { open = null; $("#drawer").classList.remove("open"); render(); };
+
+/* ---- modals ---- */
+const show = (id) => { $(id).classList.add("open"); const i = $(id).querySelector("input"); if (i) setTimeout(() => i.focus(), 0); };
+document.querySelectorAll(".back").forEach((m) => { m.addEventListener("click", (e) => { if (e.target === m || e.target.closest("[data-close]")) m.classList.remove("open"); }); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".back.open").forEach((m) => m.classList.remove("open")); });
+
+function renderTeam() {
+  $("#teamForm").hidden = !isAdmin();
+  $("#teamList").innerHTML = team.length ? team.map((m) => `<li>
+      <div>${esc(m.name)}<small>${m.username ? "@" + esc(m.username) + " · " : "No login · "}${m.leads} ${m.leads === 1 ? "lead" : "leads"}</small></div>
+      ${isAdmin() ? `<div style="display:flex;gap:12px;align-items:center">
+        <select class="select" data-role="${m.id}" aria-label="Role for ${esc(m.name)}" ${m.id === me.id ? "disabled" : ""}><option value="employee" ${m.role === "employee" ? "selected" : ""}>Employee</option><option value="admin" ${m.role === "admin" ? "selected" : ""}>Admin</option></select>
+        <button class="link" data-pw="${m.id}">Reset password</button>
+        ${m.id === me.id ? "" : `<button class="link" data-rm="${m.id}" aria-label="Remove ${esc(m.name)}">Remove</button>`}</div>`
+      : `<span class="muted">${m.role === "admin" ? "Admin" : "Employee"}</span>`}</li>`).join("")
+    : '<li class="muted">No teammates yet.' + (isAdmin() ? " Add the people who handle leads." : "") + "</li>";
+}
+$("#teamBtn").onclick = () => { $("#terr").textContent = ""; $("#owner").textContent = me.owner; renderTeam(); show("#teamModal"); };
+$("#teamList").addEventListener("change", async (e) => {
+  const s = e.target.closest("[data-role]"); if (!s) return;
+  try { await send("PATCH", `/team/${s.dataset.role}`, { role: s.value }); await load(); renderTeam(); } catch (err) { $("#terr").textContent = err.message; load().then(renderTeam); }
+});
+$("#teamList").addEventListener("click", async (e) => {
+  const pw = e.target.closest("[data-pw]");
+  if (pw) {
+    const m = team.find((x) => x.id === Number(pw.dataset.pw)); const v = prompt(`New password for ${m.name} (at least 8 characters):`);
+    if (v === null) return;
+    try { await send("PATCH", `/team/${m.id}`, { password: v }); toast(`Password changed for ${m.name}.`); } catch (err) { $("#terr").textContent = err.message; }
+    return;
+  }
+  const b = e.target.closest("[data-rm]"); if (!b) return;
+  const m = team.find((x) => x.id === Number(b.dataset.rm));
+  if (m && !confirm(`Remove ${m.name}? Their ${m.leads} lead(s) become unassigned.`)) return;
+  try { await send("DELETE", `/team/${b.dataset.rm}`); await load(); renderTeam(); } catch (err) { $("#terr").textContent = err.message; }
+});
+$("#teamForm").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("#terr").textContent = "";
+  try {
+    await send("POST", "/team", { name: $("#tn").value, username: $("#tu").value, password: $("#tp").value, role: $("#tr").value });
+    ["#tn", "#tu", "#tp"].forEach((i) => $(i).value = ""); $("#tr").value = "employee"; await load(); renderTeam(); toast("Teammate added. Share their username and password with them.");
+  } catch (err) { $("#terr").textContent = err.message; }
+});
+$("#addBtn").onclick = () => { $("#lerr").textContent = ""; $("#ln").value = ""; $("#lp").value = ""; show("#leadModal"); };
+$("#leadForm").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("#lerr").textContent = "";
+  try { const r = await send("POST", "/contacts", { name: $("#ln").value, phone: $("#lp").value }); $("#leadModal").classList.remove("open"); await load(); openDrawer(r.wa_id); }
+  catch (err) { $("#lerr").textContent = err.message; }
+});
+
+$("#q").addEventListener("input", render); $("#fs").onchange = render; $("#fa").onchange = render;
+$("#out").onclick = async () => { await fetch("/logout", { method: "POST" }); location.href = "/login"; };
+(async () => {
+  try {
+    const st = await api("/status");
+    $("#conn").classList.toggle("on", st.connected); $("#connTxt").textContent = st.connected ? "WhatsApp connected" : "Not connected";
+    me = await api("/me"); $("#me").innerHTML = `<b>${esc(me.name)}</b> · ${me.role === "admin" ? "Admin" : "Employee"}`;
+    await load();
+  } catch (e) { $("#wrap").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  setInterval(() => { if (!document.hidden && !document.activeElement?.closest("#wrap, #drawer, .back.open")) load().catch(() => {}); }, 15000);
+})();
+</script>
+</body>
+</html>

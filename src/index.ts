@@ -4,9 +4,18 @@ import { config } from "./config.js";
 import * as db from "./db.js";
 import { sendText, markAsRead } from "./whatsapp.js";
 import { aiReply } from "./ai.js";
-import { checkCredentials, isLoggedIn, startSession, endSession, tooManyAttempts, recordFailure, clearFailures } from "./session.js";
+import { checkCredentials, readSession, startSession, endSession, tooManyAttempts, recordFailure, clearFailures } from "./session.js";
+import { hashPassword, verifyPassword, DUMMY_HASH } from "./passwords.js";
 
 const app = express();
+
+// Express 4 ignores rejected promises from async handlers; forward them to the error handler instead.
+for (const m of ["get", "post", "patch", "delete"] as const) {
+  const orig = (app as any)[m].bind(app);
+  (app as any)[m] = (path: any, ...handlers: any[]) =>
+    orig(path, ...handlers.map((h) => (typeof h === "function" && h.length < 4
+      ? (req: any, res: any, next: any) => Promise.resolve(h(req, res, next)).catch(next) : h)));
+}
 
 // keep raw body so we can verify Meta's signature
 app.use(express.json({ verify: (req: any, _res, buf) => { req.rawBody = buf; } }));
@@ -85,38 +94,138 @@ async function answerWithAi(waId: string) {
 // ---- Sign-in (cookie session) -------------------------------------------
 app.set("trust proxy", 1); // behind Railway's proxy, so req.secure / req.ip are right
 
-function requireApi(req: express.Request, res: express.Response, next: express.NextFunction) {
-  if (isLoggedIn(req)) return next();
-  res.status(401).json({ error: "Not signed in" });
+type Who = { id: number | null; name: string; username: string; role: db.Role };
+const whoOf = (req: express.Request) => (req as any).who as Who;
+
+// The owner account (ADMIN_USER / ADMIN_PASSWORD from the environment) has no database row and is always an admin.
+// Everyone else is looked up on every request, so removing someone or changing their role takes effect at once.
+async function whoIs(req: express.Request): Promise<Who | null> {
+  const sess = readSession(req);
+  if (!sess) return null;
+  if (sess.m === null) return sess.u === config.adminUser ? { id: null, name: config.adminUser, username: config.adminUser, role: "admin" } : null;
+  const m = await db.getMemberById(sess.m);
+  return m && m.username ? { id: m.id, name: m.name, username: m.username, role: m.role } : null;
 }
-function requirePage(req: express.Request, res: express.Response, next: express.NextFunction) {
-  if (isLoggedIn(req)) return next();
-  res.redirect("/login");
+async function requireApi(req: express.Request, res: express.Response, next: express.NextFunction) {
+  try {
+    const w = await whoIs(req);
+    if (!w) return res.status(401).json({ error: "Not signed in" });
+    (req as any).who = w; next();
+  } catch (e) { next(e); }
+}
+async function requirePage(req: express.Request, res: express.Response, next: express.NextFunction) {
+  try { return (await whoIs(req)) ? next() : res.redirect("/login"); } catch (e) { next(e); }
+}
+function adminOnly(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (whoOf(req).role !== "admin") return res.status(403).json({ error: "Only admins can do that." });
+  next();
 }
 
-app.post("/login", (req, res) => {
+app.post("/login", async (req, res) => {
   const ip = req.ip ?? "unknown";
   if (!config.adminPassword) return res.status(500).json({ error: "The server has no ADMIN_PASSWORD set." });
   if (tooManyAttempts(ip)) return res.status(429).json({ error: "Too many attempts. Try again in a few minutes." });
-  const user = String(req.body?.username ?? "");
+  const user = String(req.body?.username ?? "").trim();
   const pass = String(req.body?.password ?? "");
-  if (!checkCredentials(user, pass)) {
-    recordFailure(ip);
-    return res.status(401).json({ error: "Wrong username or password." });
+
+  let ok = false, memberId: number | null = null;
+  if (user.toLowerCase() === config.adminUser.toLowerCase()) {
+    ok = checkCredentials(config.adminUser, pass);
+  } else {
+    const m = user ? await db.getMemberByUsername(user) : undefined;
+    ok = await verifyPassword(pass, m?.password_hash ?? DUMMY_HASH) && !!m?.password_hash; // same work either way
+    if (ok) memberId = m!.id;
   }
+  if (!ok) { recordFailure(ip); return res.status(401).json({ error: "Wrong username or password." }); }
   clearFailures(ip);
-  startSession(req, res, user);
+  startSession(req, res, memberId === null ? config.adminUser : user, memberId);
   res.json({ ok: true });
 });
 app.post("/logout", (req, res) => { endSession(req, res); res.json({ ok: true }); });
 
 app.use("/api", requireApi);
-app.get("/api/me", (req, res) => res.json({ user: isLoggedIn(req) }));
+app.get("/api/me", (req, res) => { const w = whoOf(req); res.json({ id: w.id, name: w.name, username: w.username, role: w.role, owner: config.adminUser }); });
 app.get("/api/status", (_req, res) =>
   res.json({ connected: !!(config.token && config.phoneNumberId), autoReply: config.autoReply && !!config.anthropicKey }));
 app.get("/api/contacts", async (_req, res) => res.json(await db.listContacts()));
 app.get("/api/contacts/:wa/messages", async (req, res) => { await db.markRead(req.params.wa); res.json(await db.listMessages(req.params.wa)); });
 app.post("/api/contacts/:wa/ai", async (req, res) => { await db.setAiPaused(req.params.wa, !!req.body.paused); res.json({ ok: true });
+});
+
+// ---- Leads and team ---------------------------------------------------
+app.get("/api/team", async (_req, res) => res.json(await db.listTeam()));
+
+app.post("/api/team", adminOnly, async (req, res) => {
+  const name = String(req.body?.name ?? "").trim().slice(0, 60);
+  const username = String(req.body?.username ?? "").trim().toLowerCase();
+  const password = String(req.body?.password ?? "");
+  const role = req.body?.role === "admin" ? "admin" : "employee";
+  if (!name) return res.status(400).json({ error: "Enter a name." });
+  if (!/^[a-z0-9._-]{3,32}$/.test(username)) return res.status(400).json({ error: "Username: 3 to 32 letters, numbers, dots, dashes or underscores." });
+  if (username === config.adminUser.toLowerCase()) return res.status(409).json({ error: "That username is reserved." });
+  if (password.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters." });
+  const id = await db.addMember({ name, username, passwordHash: await hashPassword(password), role });
+  if (id === null) return res.status(409).json({ error: "That name or username is already taken." });
+  res.json({ id });
+});
+
+app.patch("/api/team/:id", adminOnly, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || !(await db.memberExists(id))) return res.status(404).json({ error: "Team member not found." });
+  const patch: { role?: db.Role; password_hash?: string } = {};
+  if ("role" in (req.body ?? {})) {
+    if (req.body.role !== "admin" && req.body.role !== "employee") return res.status(400).json({ error: "Role must be admin or employee." });
+    if (id === whoOf(req).id && req.body.role !== "admin") return res.status(400).json({ error: "You can't remove your own admin role." });
+    patch.role = req.body.role;
+  }
+  if ("password" in (req.body ?? {})) {
+    const pw = String(req.body.password ?? "");
+    if (pw.length < 8) return res.status(400).json({ error: "Password must be at least 8 characters." });
+    patch.password_hash = await hashPassword(pw);
+  }
+  await db.updateMember(id, patch);
+  res.json({ ok: true });
+});
+
+app.delete("/api/team/:id", adminOnly, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: "Bad id." });
+  if (id === whoOf(req).id) return res.status(400).json({ error: "You can't remove yourself." });
+  await db.removeMember(id); // their leads become unassigned
+  res.json({ ok: true });
+});
+
+app.post("/api/contacts", async (req, res) => {
+  const wa = String(req.body?.phone ?? "").replace(/\D/g, "");
+  if (wa.length < 8 || wa.length > 15) return res.status(400).json({ error: "Enter the number with country code, e.g. 8801712345678." });
+  await db.createLead(wa, String(req.body?.name ?? "").trim().slice(0, 80));
+  res.json({ ok: true, wa_id: wa });
+});
+
+app.patch("/api/contacts/:wa", async (req, res) => {
+  const b = req.body ?? {};
+  const patch: { lead_status?: string; assignee_id?: number | null; notes?: string } = {};
+  if ("lead_status" in b) {
+    if (!(db.LEAD_STATUSES as readonly string[]).includes(b.lead_status)) return res.status(400).json({ error: "Unknown status." });
+    patch.lead_status = b.lead_status;
+  }
+  if ("assignee_id" in b) {
+    if (b.assignee_id === null || b.assignee_id === "") patch.assignee_id = null;
+    else {
+      const id = Number(b.assignee_id);
+      if (!Number.isInteger(id) || !(await db.memberExists(id))) return res.status(400).json({ error: "That team member no longer exists." });
+      patch.assignee_id = id;
+    }
+  }
+  if ("notes" in b) patch.notes = String(b.notes ?? "").slice(0, 2000);
+  if ("assignee_id" in patch && whoOf(req).role !== "admin") {
+    const cur = (await db.getContact(req.params.wa))?.assignee_id ?? null;
+    const me = whoOf(req).id, target = patch.assignee_id ?? null;
+    const allowed = target === cur || (me !== null && ((target === me && cur === null) || (target === null && cur === me)));
+    if (!allowed) return res.status(403).json({ error: "Employees can take an unassigned lead or release their own. Ask an admin to reassign." });
+  }
+  if (!(await db.updateLead(req.params.wa, patch))) return res.status(404).json({ error: "Lead not found." });
+  res.json({ ok: true });
 });
 
 app.post("/api/contacts/:wa/send", async (req, res) => {
@@ -138,8 +247,19 @@ app.post("/api/contacts/:wa/send", async (req, res) => {
 
 // Public: sign-in page and its fonts/logo. Everything else needs a session.
 app.use("/assets", express.static("public/assets", { maxAge: "7d" }));
-app.get("/login", (req, res) => (isLoggedIn(req) ? res.redirect("/") : res.sendFile("login.html", { root: "public" })));
+app.get("/login", async (req, res) => (await whoIs(req)) ? res.redirect("/") : res.sendFile("login.html", { root: "public" }));
 app.get("/", requirePage, (_req, res) => res.sendFile("index.html", { root: "public" }));
+app.get("/leads", requirePage, (_req, res) => res.sendFile("leads.html", { root: "public" }));
+
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  const status = Number(err?.status ?? err?.statusCode);
+  if (status >= 400 && status < 500) { // e.g. malformed JSON from the client
+    if (!res.headersSent) res.status(status).json({ error: "That request could not be read." });
+    return;
+  }
+  console.error("request failed", err);
+  if (!res.headersSent) res.status(500).json({ error: "Something went wrong on the server." });
+});
 
 db.initDb().then(() => app.listen(config.port, () => console.log(`WhatsApp desk on :${config.port}`)))
   .catch((e) => { console.error("Database start failed:", e.message); process.exit(1); });

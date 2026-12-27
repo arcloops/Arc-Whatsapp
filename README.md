@@ -49,3 +49,13 @@ Fill `business.md`, set `ANTHROPIC_API_KEY` and `AUTO_REPLY=on`. The assistant a
 6. Open `https://<your-domain>/` and sign in with `ADMIN_USER` / `ADMIN_PASSWORD`.
 
 No volume is needed: messages live in Postgres and survive redeploys.
+
+## Leads and team roles
+
+- **Inbox** (`/`) and **Leads** (`/leads`) share one top bar. Every contact is a lead with a status (New, Contacted, Qualified, Won, Lost), an assignee and notes.
+- The account from `ADMIN_USER` / `ADMIN_PASSWORD` is the **owner**: always an admin, not listed in the team.
+- Admins add teammates from Leads → Team, each with a username, password and role.
+  - **Admin**: manages the team, resets passwords, reassigns any lead.
+  - **Employee**: uses the inbox and leads, can take an unassigned lead or release their own, cannot manage the team.
+- Role changes and removals apply on the next request. Removing someone unassigns their leads.
+- `PG_POOL_MAX` (optional) caps database connections; default 10.

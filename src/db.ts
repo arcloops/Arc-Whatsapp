@@ -7,7 +7,7 @@ const url = process.env.DATABASE_URL?.split(/\s+#/)[0].trim();
 if (!url) throw new Error("DATABASE_URL is not set (add a Postgres service on Railway)");
 
 const local = /localhost|127\.0\.0\.1|\.railway\.internal/.test(url);
-const pool = new pg.Pool({ connectionString: url, ssl: local ? false : { rejectUnauthorized: false } });
+const pool = new pg.Pool({ connectionString: url, max: Number(process.env.PG_POOL_MAX) || 10, ssl: local ? false : { rejectUnauthorized: false } });
 
 export async function initDb() {
   await pool.query(`
@@ -30,6 +30,21 @@ export async function initDb() {
       at BIGINT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS messages_wa ON messages (wa_id, at);
+
+    CREATE TABLE IF NOT EXISTS team_members (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      created_at BIGINT NOT NULL DEFAULT 0
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS team_members_name ON team_members (lower(name));
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS lead_status TEXT NOT NULL DEFAULT 'new';
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS assignee_id INTEGER;
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT '';
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS created_at BIGINT NOT NULL DEFAULT 0;
+    ALTER TABLE team_members ADD COLUMN IF NOT EXISTS username TEXT;
+    ALTER TABLE team_members ADD COLUMN IF NOT EXISTS password_hash TEXT;
+    ALTER TABLE team_members ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'employee';
+    CREATE UNIQUE INDEX IF NOT EXISTS team_members_username ON team_members (lower(username)) WHERE username IS NOT NULL;
   `);
 }
 
@@ -41,7 +56,7 @@ export async function saveInbound(m: { id: string; wa_id: string; name?: string;
     [m.id, m.wa_id, m.body, m.kind, m.at]);
   if (!ins.rowCount) return false;
   await pool.query(
-    `INSERT INTO contacts (wa_id, name, last_at, last_inbound_at, unread) VALUES ($1, $2, $3, $3, 1)
+    `INSERT INTO contacts (wa_id, name, last_at, last_inbound_at, unread, created_at) VALUES ($1, $2, $3, $3, 1, $3)
      ON CONFLICT (wa_id) DO UPDATE SET name = COALESCE(EXCLUDED.name, contacts.name),
        last_at = EXCLUDED.last_at, last_inbound_at = EXCLUDED.last_inbound_at, unread = contacts.unread + 1`,
     [m.wa_id, m.name ?? null, m.at]);
@@ -62,8 +77,10 @@ export const setStatus = (id: string, status: string) =>
 
 export const listContacts = async () =>
   (await pool.query(
-    `SELECT c.*, (SELECT body FROM messages WHERE wa_id = c.wa_id ORDER BY at DESC LIMIT 1) AS preview
-     FROM contacts c ORDER BY last_at DESC`)).rows;
+    `SELECT c.*, t.name AS assignee_name,
+            (SELECT body FROM messages WHERE wa_id = c.wa_id ORDER BY at DESC LIMIT 1) AS preview
+     FROM contacts c LEFT JOIN team_members t ON t.id = c.assignee_id
+     ORDER BY GREATEST(c.last_at, c.created_at) DESC`)).rows;
 
 export const listMessages = async (wa: string) =>
   (await pool.query("SELECT * FROM messages WHERE wa_id = $1 ORDER BY at ASC", [wa])).rows;
@@ -74,8 +91,64 @@ export const setAiPaused = (wa: string, v: boolean) =>
 
 export const getContact = async (wa: string) =>
   (await pool.query("SELECT * FROM contacts WHERE wa_id = $1", [wa])).rows[0] as
-    | { wa_id: string; last_inbound_at: number; ai_paused: number } | undefined;
+    | { wa_id: string; last_inbound_at: number; ai_paused: number; assignee_id: number | null } | undefined;
 
 export const recentHistory = async (wa: string, n = 10) =>
   ((await pool.query("SELECT direction, body FROM messages WHERE wa_id = $1 ORDER BY at DESC LIMIT $2", [wa, n]))
     .rows as { direction: string; body: string }[]).reverse();
+
+// ---- Leads and team ------------------------------------------------------
+export const LEAD_STATUSES = ["new", "contacted", "qualified", "won", "lost"] as const;
+
+export type Role = "admin" | "employee";
+export type Member = { id: number; name: string; username: string | null; role: Role; password_hash: string | null };
+
+export const listTeam = async () =>
+  (await pool.query(
+    `SELECT t.id, t.name, t.username, t.role, (SELECT COUNT(*)::int FROM contacts c WHERE c.assignee_id = t.id) AS leads
+     FROM team_members t ORDER BY lower(t.name)`)).rows as { id: number; name: string; username: string | null; role: Role; leads: number }[];
+
+export const getMemberById = async (id: number) =>
+  (await pool.query("SELECT id, name, username, role, password_hash FROM team_members WHERE id = $1", [id])).rows[0] as Member | undefined;
+
+export const getMemberByUsername = async (u: string) =>
+  (await pool.query("SELECT id, name, username, role, password_hash FROM team_members WHERE lower(username) = lower($1)", [u])).rows[0] as Member | undefined;
+
+export async function addMember(m: { name: string; username: string; passwordHash: string; role: Role }): Promise<number | null> {
+  const r = await pool.query(
+    `INSERT INTO team_members (name, username, password_hash, role, created_at) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT DO NOTHING RETURNING id`, [m.name, m.username, m.passwordHash, m.role, Date.now()]);
+  return r.rows[0]?.id ?? null; // null = that name or username is already taken
+}
+
+export async function updateMember(id: number, patch: { role?: Role; password_hash?: string }) {
+  const sets: string[] = []; const vals: unknown[] = [];
+  for (const [k, v] of Object.entries(patch)) { vals.push(v); sets.push(`${k} = $${vals.length}`); }
+  if (!sets.length) return false;
+  vals.push(id);
+  return ((await pool.query(`UPDATE team_members SET ${sets.join(", ")} WHERE id = $${vals.length}`, vals)).rowCount ?? 0) > 0;
+}
+
+export async function removeMember(id: number) {
+  await pool.query("UPDATE contacts SET assignee_id = NULL WHERE assignee_id = $1", [id]);
+  await pool.query("DELETE FROM team_members WHERE id = $1", [id]);
+}
+
+export async function memberExists(id: number) {
+  return (await pool.query("SELECT 1 FROM team_members WHERE id = $1", [id])).rowCount! > 0;
+}
+
+export async function createLead(wa: string, name: string) {
+  await pool.query(
+    `INSERT INTO contacts (wa_id, name, created_at) VALUES ($1, NULLIF($2, ''), $3)
+     ON CONFLICT (wa_id) DO UPDATE SET name = COALESCE(NULLIF($2, ''), contacts.name)`, [wa, name, Date.now()]);
+}
+
+export async function updateLead(wa: string, patch: { lead_status?: string; assignee_id?: number | null; notes?: string }) {
+  const sets: string[] = []; const vals: unknown[] = [];
+  for (const [k, v] of Object.entries(patch)) { vals.push(v); sets.push(`${k} = $${vals.length}`); }
+  if (!sets.length) return false;
+  vals.push(wa);
+  const r = await pool.query(`UPDATE contacts SET ${sets.join(", ")} WHERE wa_id = $${vals.length}`, vals);
+  return (r.rowCount ?? 0) > 0;
+}

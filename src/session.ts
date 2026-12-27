@@ -34,19 +34,19 @@ function parseCookies(header: string | undefined) {
   return out;
 }
 
-export function isLoggedIn(req: express.Request): string | null {
+export function readSession(req: express.Request): { u: string; m: number | null } | null {
   const raw = parseCookies(req.headers.cookie)[COOKIE];
   if (!raw) return null;
   const [payload, sig] = raw.split(".");
   if (!payload || !sig || !safeEqual(sig, sign(payload))) return null;
   try {
-    const { u, exp } = JSON.parse(Buffer.from(payload, "base64url").toString());
-    return exp > Date.now() ? String(u) : null;
+    const { u, m, exp } = JSON.parse(Buffer.from(payload, "base64url").toString());
+    return exp > Date.now() ? { u: String(u), m: typeof m === "number" ? m : null } : null;
   } catch { return null; }
 }
 
-export function startSession(req: express.Request, res: express.Response, user: string) {
-  const payload = Buffer.from(JSON.stringify({ u: user, exp: Date.now() + MAX_AGE_S * 1000 })).toString("base64url");
+export function startSession(req: express.Request, res: express.Response, user: string, memberId: number | null) {
+  const payload = Buffer.from(JSON.stringify({ u: user, m: memberId, exp: Date.now() + MAX_AGE_S * 1000 })).toString("base64url");
   const secure = req.secure ? "; Secure" : "";
   res.setHeader("Set-Cookie", `${COOKIE}=${payload}.${sign(payload)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE_S}${secure}`);
 }
