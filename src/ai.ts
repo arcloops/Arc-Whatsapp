@@ -6,7 +6,7 @@ export async function aiReply(waId: string): Promise<string | null> {
   if (!config.anthropicKey) return null;
   let business = "";
   try { business = readFileSync("business.md", "utf8"); } catch {}
-  const history = recentHistory(waId, 10).map((m) => ({
+  const history = (await recentHistory(waId, 10)).map((m) => ({
     role: m.direction === "in" ? "user" : "assistant",
     content: m.body,
   }));

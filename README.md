@@ -5,7 +5,7 @@ A small, WhatsApp-only inbox. It connects straight to Meta's **WhatsApp Cloud AP
 - Receives customer messages via a Meta webhook (signature verified, duplicates ignored)
 - Inbox page at `/` (password protected): conversation list, replies, unread counts, delivery status
 - Optional AI auto-reply from `business.md` (off by default; pauses itself in a chat once a human replies)
-- SQLite storage in `data/desk.db` (Node's built-in `node:sqlite`, no native build)
+- PostgreSQL storage (`DATABASE_URL`); tables are created automatically on start
 
 ## 1. Run locally
 
@@ -15,7 +15,7 @@ cp .env.example .env     # fill it in as you go through step 2
 npm run dev
 ```
 
-Meta needs a public HTTPS URL, so for local testing run `cloudflared tunnel --url http://localhost:3000` (or ngrok) and use that URL. For real use, deploy to Railway (Dockerfile + `railway.toml` included; mount a volume at `/app/data`).
+You need a Postgres database (`DATABASE_URL` in `.env`; on Railway use the Postgres service's *public* URL for local runs). Meta needs a public HTTPS URL, so for local testing run `cloudflared tunnel --url http://localhost:3000` (or ngrok) and use that URL. For real use, deploy to Railway (Dockerfile + `railway.toml` included; add a Postgres service).
 
 ## 2. Connect WhatsApp in Meta
 
@@ -38,11 +38,11 @@ Fill `business.md`, set `ANTHROPIC_API_KEY` and `AUTO_REPLY=on`. The assistant a
 
 ## Deploy on Railway
 
-1. Put this folder in its own GitHub repo (`.env` is git-ignored, so secrets are not pushed).
-2. Railway → New Project → Deploy from GitHub repo. It builds from the `Dockerfile` and health-checks `/health`.
-3. **Variables** tab: add every line from your local `.env` (`WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `META_APP_SECRET`, `GRAPH_VERSION`, `ADMIN_USER`, `ADMIN_PASSWORD`, and the optional AI ones). Do not set `PORT`; Railway provides it.
-4. **Volume:** add a volume mounted at `/app/data`, otherwise the message history is lost on every deploy.
-5. **Settings → Networking → Generate Domain**, then in Meta (Omnigraam Desk → WhatsApp → Configuration) set Callback URL `https://<your-domain>/webhook`, Verify token = your `WHATSAPP_VERIFY_TOKEN`, and subscribe to **messages**.
+1. Repo on GitHub (`.env` is git-ignored, so secrets are not pushed).
+2. Railway → New Project → **Deploy from GitHub repo** (builds from the `Dockerfile`, health check `/health`).
+3. In the same project: **+ New → Database → PostgreSQL**.
+4. On the `whatsapp-desk` service → **Variables**: add `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` (use the internal address; replace `Postgres` with your database service's name), plus `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `META_APP_SECRET`, `GRAPH_VERSION`, `ADMIN_USER`, `ADMIN_PASSWORD` (and the optional AI ones). Do not set `PORT`.
+5. **Settings → Networking → Generate Domain**, then in Meta (Omnigraam Desk → WhatsApp → Configuration) set Callback URL `https://<your-domain>/webhook`, Verify token = `WHATSAPP_VERIFY_TOKEN`, and subscribe to **messages**.
 6. Open `https://<your-domain>/` and sign in with `ADMIN_USER` / `ADMIN_PASSWORD`.
 
-Keep a single replica: the database is a local SQLite file on the volume.
+No volume is needed: messages live in Postgres and survive redeploys.

@@ -1,66 +1,81 @@
-import { DatabaseSync } from "node:sqlite";
-import { mkdirSync } from "node:fs";
+import pg from "pg";
 
-mkdirSync("data", { recursive: true });
-const db = new DatabaseSync("data/desk.db");
+// BIGINT (timestamps in ms) comes back as a string by default; we want numbers.
+pg.types.setTypeParser(20, (v) => Number(v));
 
-db.exec(`
-CREATE TABLE IF NOT EXISTS contacts (
-  wa_id TEXT PRIMARY KEY,
-  name TEXT,
-  last_at INTEGER NOT NULL DEFAULT 0,
-  last_inbound_at INTEGER NOT NULL DEFAULT 0,
-  unread INTEGER NOT NULL DEFAULT 0,
-  ai_paused INTEGER NOT NULL DEFAULT 0
-);
-CREATE TABLE IF NOT EXISTS messages (
-  id TEXT PRIMARY KEY,
-  wa_id TEXT NOT NULL,
-  direction TEXT NOT NULL,       -- in | out
-  body TEXT NOT NULL,
-  kind TEXT NOT NULL DEFAULT 'text',
-  status TEXT,                   -- sent | delivered | read | failed
-  by TEXT,                       -- agent | ai | customer
-  at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS messages_wa ON messages (wa_id, at);
-`);
+const url = process.env.DATABASE_URL?.split(/\s+#/)[0].trim();
+if (!url) throw new Error("DATABASE_URL is not set (add a Postgres service on Railway)");
 
-export function saveInbound(m: { id: string; wa_id: string; name?: string; body: string; kind: string; at: number }) {
-  const dup = db.prepare("SELECT 1 FROM messages WHERE id = ?").get(m.id);
-  if (dup) return false; // Meta retries webhooks; ignore repeats
-  db.prepare("INSERT INTO messages (id, wa_id, direction, body, kind, by, at) VALUES (?, ?, 'in', ?, ?, 'customer', ?)")
-    .run(m.id, m.wa_id, m.body, m.kind, m.at);
-  db.prepare(`INSERT INTO contacts (wa_id, name, last_at, last_inbound_at, unread) VALUES (?, ?, ?, ?, 1)
-    ON CONFLICT(wa_id) DO UPDATE SET name = COALESCE(excluded.name, name), last_at = excluded.last_at,
-    last_inbound_at = excluded.last_inbound_at, unread = unread + 1`)
-    .run(m.wa_id, m.name ?? null, m.at, m.at);
+const local = /localhost|127\.0\.0\.1|\.railway\.internal/.test(url);
+const pool = new pg.Pool({ connectionString: url, ssl: local ? false : { rejectUnauthorized: false } });
+
+export async function initDb() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS contacts (
+      wa_id TEXT PRIMARY KEY,
+      name TEXT,
+      last_at BIGINT NOT NULL DEFAULT 0,
+      last_inbound_at BIGINT NOT NULL DEFAULT 0,
+      unread INTEGER NOT NULL DEFAULT 0,
+      ai_paused INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS messages (
+      id TEXT PRIMARY KEY,
+      wa_id TEXT NOT NULL,
+      direction TEXT NOT NULL,   -- in | out
+      body TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'text',
+      status TEXT,               -- sent | delivered | read | failed
+      by TEXT,                   -- agent | ai | customer
+      at BIGINT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS messages_wa ON messages (wa_id, at);
+  `);
+}
+
+export async function saveInbound(m: { id: string; wa_id: string; name?: string; body: string; kind: string; at: number }) {
+  // Meta retries webhooks; ON CONFLICT DO NOTHING makes repeats a no-op.
+  const ins = await pool.query(
+    `INSERT INTO messages (id, wa_id, direction, body, kind, by, at)
+     VALUES ($1, $2, 'in', $3, $4, 'customer', $5) ON CONFLICT (id) DO NOTHING`,
+    [m.id, m.wa_id, m.body, m.kind, m.at]);
+  if (!ins.rowCount) return false;
+  await pool.query(
+    `INSERT INTO contacts (wa_id, name, last_at, last_inbound_at, unread) VALUES ($1, $2, $3, $3, 1)
+     ON CONFLICT (wa_id) DO UPDATE SET name = COALESCE(EXCLUDED.name, contacts.name),
+       last_at = EXCLUDED.last_at, last_inbound_at = EXCLUDED.last_inbound_at, unread = contacts.unread + 1`,
+    [m.wa_id, m.name ?? null, m.at]);
   return true;
 }
 
-export function saveOutbound(m: { id: string; wa_id: string; body: string; by: "agent" | "ai"; at: number }) {
-  db.prepare("INSERT OR IGNORE INTO messages (id, wa_id, direction, body, status, by, at) VALUES (?, ?, 'out', ?, 'sent', ?, ?)")
-    .run(m.id, m.wa_id, m.body, m.by, m.at);
-  db.prepare(`INSERT INTO contacts (wa_id, last_at) VALUES (?, ?)
-    ON CONFLICT(wa_id) DO UPDATE SET last_at = excluded.last_at`).run(m.wa_id, m.at);
+export async function saveOutbound(m: { id: string; wa_id: string; body: string; by: "agent" | "ai"; at: number }) {
+  await pool.query(
+    `INSERT INTO messages (id, wa_id, direction, body, status, by, at) VALUES ($1, $2, 'out', $3, 'sent', $4, $5)
+     ON CONFLICT (id) DO NOTHING`, [m.id, m.wa_id, m.body, m.by, m.at]);
+  await pool.query(
+    `INSERT INTO contacts (wa_id, last_at) VALUES ($1, $2)
+     ON CONFLICT (wa_id) DO UPDATE SET last_at = EXCLUDED.last_at`, [m.wa_id, m.at]);
 }
 
-export function setStatus(id: string, status: string) {
-  db.prepare("UPDATE messages SET status = ? WHERE id = ?").run(status, id);
-}
+export const setStatus = (id: string, status: string) =>
+  pool.query("UPDATE messages SET status = $1 WHERE id = $2", [status, id]);
 
-export const listContacts = () =>
-  db.prepare(`SELECT c.*, (SELECT body FROM messages WHERE wa_id = c.wa_id ORDER BY at DESC LIMIT 1) AS preview
-              FROM contacts c ORDER BY last_at DESC`).all();
+export const listContacts = async () =>
+  (await pool.query(
+    `SELECT c.*, (SELECT body FROM messages WHERE wa_id = c.wa_id ORDER BY at DESC LIMIT 1) AS preview
+     FROM contacts c ORDER BY last_at DESC`)).rows;
 
-export const listMessages = (wa: string) =>
-  db.prepare("SELECT * FROM messages WHERE wa_id = ? ORDER BY at ASC").all(wa);
+export const listMessages = async (wa: string) =>
+  (await pool.query("SELECT * FROM messages WHERE wa_id = $1 ORDER BY at ASC", [wa])).rows;
 
-export const markRead = (wa: string) => db.prepare("UPDATE contacts SET unread = 0 WHERE wa_id = ?").run(wa);
+export const markRead = (wa: string) => pool.query("UPDATE contacts SET unread = 0 WHERE wa_id = $1", [wa]);
 export const setAiPaused = (wa: string, v: boolean) =>
-  db.prepare("UPDATE contacts SET ai_paused = ? WHERE wa_id = ?").run(v ? 1 : 0, wa);
-export const getContact = (wa: string) => db.prepare("SELECT * FROM contacts WHERE wa_id = ?").get(wa) as
-  | { wa_id: string; last_inbound_at: number; ai_paused: number } | undefined;
-export const recentHistory = (wa: string, n = 10) =>
-  (db.prepare("SELECT direction, body FROM messages WHERE wa_id = ? ORDER BY at DESC LIMIT ?").all(wa, n) as
-    { direction: string; body: string }[]).reverse();
+  pool.query("UPDATE contacts SET ai_paused = $1 WHERE wa_id = $2", [v ? 1 : 0, wa]);
+
+export const getContact = async (wa: string) =>
+  (await pool.query("SELECT * FROM contacts WHERE wa_id = $1", [wa])).rows[0] as
+    | { wa_id: string; last_inbound_at: number; ai_paused: number } | undefined;
+
+export const recentHistory = async (wa: string, n = 10) =>
+  ((await pool.query("SELECT direction, body FROM messages WHERE wa_id = $1 ORDER BY at DESC LIMIT $2", [wa, n]))
+    .rows as { direction: string; body: string }[]).reverse();

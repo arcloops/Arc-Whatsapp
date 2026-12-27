@@ -40,7 +40,7 @@ async function handleWebhook(body: any) {
       const names: Record<string, string> = {};
       for (const c of v.contacts ?? []) names[c.wa_id] = c.profile?.name;
 
-      for (const s of v.statuses ?? []) db.setStatus(s.id, s.status);
+      for (const s of v.statuses ?? []) await db.setStatus(s.id, s.status);
 
       for (const m of v.messages ?? []) {
         const kind: string = m.type;
@@ -51,18 +51,18 @@ async function handleWebhook(body: any) {
           m.interactive?.list_reply?.title ??
           m.image?.caption ??
           `[${kind}]`;
-        const fresh = db.saveInbound({
+        const fresh = await db.saveInbound({
           id: m.id, wa_id: m.from, name: names[m.from], body: text, kind, at: Number(m.timestamp) * 1000,
         });
         if (!fresh) continue;
         markAsRead(m.id);
 
-        const contact = db.getContact(m.from);
+        const contact = await db.getContact(m.from);
         if (config.autoReply && !contact?.ai_paused && kind === "text") {
           const reply = await aiReply(m.from);
           if (reply) {
             const id = await sendText(m.from, reply);
-            db.saveOutbound({ id, wa_id: m.from, body: reply, by: "ai", at: Date.now() });
+            await db.saveOutbound({ id, wa_id: m.from, body: reply, by: "ai", at: Date.now() });
           }
         }
       }
@@ -82,21 +82,22 @@ function auth(req: express.Request, res: express.Response, next: express.NextFun
 app.use("/api", auth);
 app.get("/api/status", (_req, res) =>
   res.json({ connected: !!(config.token && config.phoneNumberId), autoReply: config.autoReply && !!config.anthropicKey }));
-app.get("/api/contacts", (_req, res) => res.json(db.listContacts()));
-app.get("/api/contacts/:wa/messages", (req, res) => { db.markRead(req.params.wa); res.json(db.listMessages(req.params.wa)); });
-app.post("/api/contacts/:wa/ai", (req, res) => { db.setAiPaused(req.params.wa, !!req.body.paused); res.json({ ok: true }); });
+app.get("/api/contacts", async (_req, res) => res.json(await db.listContacts()));
+app.get("/api/contacts/:wa/messages", async (req, res) => { await db.markRead(req.params.wa); res.json(await db.listMessages(req.params.wa)); });
+app.post("/api/contacts/:wa/ai", async (req, res) => { await db.setAiPaused(req.params.wa, !!req.body.paused); res.json({ ok: true });
+});
 
 app.post("/api/contacts/:wa/send", async (req, res) => {
   const text = String(req.body?.text ?? "").trim();
   if (!text) return res.status(400).json({ error: "Empty message" });
-  const c = db.getContact(req.params.wa);
+  const c = await db.getContact(req.params.wa);
   if (c && Date.now() - c.last_inbound_at > 24 * 3600 * 1000) {
     return res.status(409).json({ error: "More than 24h since the customer last wrote. WhatsApp only allows an approved template now." });
   }
   try {
     const id = await sendText(req.params.wa, text);
-    db.saveOutbound({ id, wa_id: req.params.wa, body: text, by: "agent", at: Date.now() });
-    db.setAiPaused(req.params.wa, true); // a human replied: stop the bot in this chat
+    await db.saveOutbound({ id, wa_id: req.params.wa, body: text, by: "agent", at: Date.now() });
+    await db.setAiPaused(req.params.wa, true); // a human replied: stop the bot in this chat
     res.json({ ok: true });
   } catch (e: any) {
     res.status(502).json({ error: e.message });
@@ -105,4 +106,5 @@ app.post("/api/contacts/:wa/send", async (req, res) => {
 
 app.use(auth, express.static("public"));
 
-app.listen(config.port, () => console.log(`WhatsApp desk on :${config.port}`));
+db.initDb().then(() => app.listen(config.port, () => console.log(`WhatsApp desk on :${config.port}`)))
+  .catch((e) => { console.error("Database start failed:", e.message); process.exit(1); });
