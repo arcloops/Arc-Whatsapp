@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inbox · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=34"></head>
+<title>Inbox · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=36"></head>
 <body data-page="inbox" data-title="Inbox">
 <main class="main" id="main" style="overflow:hidden">
   <div class="inbox" id="inbox">
@@ -16,7 +16,7 @@
     <aside class="dpanel" id="dpanel" aria-label="Details"></aside>
   </div>
 </main>
-<script src="/assets/shell.js?v=34"></script>
+<script src="/assets/shell.js?v=36"></script>
 <script>
 const { $, esc, api, send, toast, clock, initials, title, boot } = desk;
 let me, contacts = [], team = [], cur = null, msgs = [], tab = "all", mode = "reply", details = false, sig = "", lsig = "";
@@ -143,10 +143,31 @@ function paintDetails() {
     <div style="margin-top:10px;display:flex;gap:8px;align-items:center"><button class="btn sm" id="dsv">Save notes</button><a class="link" href="/contacts">All contacts</a></div>`;
 }
 
+const RX = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+function rxHtml(x) {
+  const r = x.reactions || []; if (!r.length) return "";
+  return `<div class="rxs">${r.map((y) => `<span class="rxb ${y.from_me ? "mine" : ""}" title="${y.from_me ? "Your reaction" : "Customer's reaction"}">${esc(y.emoji)}</span>`).join("")}</div>`;
+}
+function closeRx() { document.querySelector(".rxpick")?.remove(); }
+document.addEventListener("click", async (e) => {
+  const pick = e.target.closest("[data-pick]");
+  if (pick) {
+    const { id, emoji } = pick.dataset; const mine = (msgs.find((m) => m.id === id)?.reactions || []).find((y) => y.from_me);
+    closeRx();
+    try { await send("POST", `/contacts/${encodeURIComponent(cur)}/react`, { message_id: id, emoji: mine && mine.emoji === emoji ? "" : emoji }); sig = ""; await loadMsgs(false); } catch (x) { toast(x.message); }
+    return;
+  }
+  const b = e.target.closest("[data-rx]");
+  if (!b) { if (!e.target.closest(".rxpick")) closeRx(); return; }
+  const had = document.querySelector(".rxpick"); closeRx(); if (had && had.dataset.for === b.dataset.rx) return;
+  const d = document.createElement("div"); d.className = "rxpick"; d.dataset.for = b.dataset.rx;
+  d.innerHTML = RX.map((em) => `<button data-pick data-id="${esc(b.dataset.rx)}" data-emoji="${em}" aria-label="React ${em}">${em}</button>`).join("");
+  b.parentElement.appendChild(d);
+});
 async function loadMsgs(scroll) {
   if (!cur) return;
   const id = cur, m = await api(`/contacts/${encodeURIComponent(id)}/messages`); if (id !== cur) return;
-  const s = JSON.stringify(m.map((x) => [x.id, x.status, x.error]));
+  const s = JSON.stringify(m.map((x) => [x.id, x.status, x.error, x.reactions]));
   if (s === sig && !scroll) return; sig = s; msgs = m;
   const box = $("#msgs"), near = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   let html = "", last = "";
@@ -155,9 +176,9 @@ async function loadMsgs(scroll) {
     if (d !== last) { last = d; const n = new Date(); html += `<div class="day">${d === n.toDateString() ? "Today" : new Date(x.at).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}</div>`; }
     const t = new Date(x.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     if (x.direction === "note") html += `<div class="note"><div class="who">Private note · ${x.by === "ai" ? "AI" : esc(x.by)} · ${t}</div><div class="bub">${esc(x.body)}</div></div>`;
-    else if (x.direction === "in") html += `<div class="m in"><div class="who">${esc(title(byId(id) || { wa_id: id }))} · ${t}</div><div class="bub">${fileHtml(x)}${bodyHtml(x)}</div></div>`;
+    else if (x.direction === "in") html += `<div class="m in"><div class="who">${esc(title(byId(id) || { wa_id: id }))} · ${t}</div><div class="bub">${fileHtml(x)}${bodyHtml(x)}</div>${rxHtml(x)}<button class="rx" data-rx="${esc(x.id)}" aria-label="React to this message" title="React">☺</button></div>`;
     else { const st = ({ sent: "Sent", delivered: "Delivered", read: "Read", failed: "Not delivered" })[x.status] || "";
-      html += `<div class="m out ${x.by === "ai" ? "ai" : ""}"><div class="who">${x.by === "ai" ? "AI assistant" : "Team"} · ${t}</div><div class="bub">${fileHtml(x)}${tagOnly(x) ? "" : tagHtml(x.body)}</div><div class="st ${x.status}">${x.status === "read" ? "✓✓ " : x.status === "delivered" ? "✓✓ " : x.status === "sent" ? "✓ " : ""}${st}</div>${x.error ? `<div class="why" title="${esc(desk.failWhy(x.error).full)}">${esc(desk.failWhy(x.error).text)}</div>` : ""}</div>`; }
+      html += `<div class="m out ${x.by === "ai" ? "ai" : ""}"><div class="who">${x.by === "ai" ? "AI assistant" : "Team"} · ${t}</div><div class="bub">${fileHtml(x)}${tagOnly(x) ? "" : tagHtml(x.body)}</div>${rxHtml(x)}<div class="st ${x.status}">${x.status === "read" ? "✓✓ " : x.status === "delivered" ? "✓✓ " : x.status === "sent" ? "✓ " : ""}${st}</div>${x.error ? `<div class="why" title="${esc(desk.failWhy(x.error).full)}">${esc(desk.failWhy(x.error).text)}</div>` : ""}</div>`; }
   }
   box.innerHTML = html || '<div class="empty">No messages yet.</div>';
   if (scroll || near) box.scrollTop = box.scrollHeight;
@@ -294,6 +315,7 @@ async function toggleRec() {
 (async () => {
   try {
     me = await boot(); await refresh();
+    if (me.id != null && contacts.some((c) => c.last_at > 0 && c.conv_status !== "resolved" && c.assignee_id === me.id)) { tab = "mine"; lsig = ""; renderList(); } // people see their own chats first
     const want = new URLSearchParams(location.search).get("chat");
     if (want && byId(want)) { openThread(want); renderList(); }
     setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 5000);

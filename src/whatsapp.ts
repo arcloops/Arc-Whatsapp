@@ -13,6 +13,17 @@ export async function sendText(to: string, body: string): Promise<string> {
   return json.messages[0].id as string;
 }
 
+ // React to a customer's message with an emoji (empty emoji removes our reaction).
+export async function sendReaction(to: string, messageId: string, emoji: string): Promise<void> {
+  const res = await fetch(`${base()}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to, type: "reaction", reaction: { message_id: messageId, emoji } }),
+  });
+  const json: any = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json?.error?.error_user_msg ?? json?.error?.message ?? `WhatsApp reaction failed (${res.status})`);
+}
+
 export async function markAsRead(messageId: string) {
   await fetch(`${base()}/messages`, {
     method: "POST",

@@ -2,7 +2,7 @@ import express from "express";
 import crypto from "node:crypto";
 import { config } from "./config.js";
 import * as db from "./db.js";
-import { sendTemplate, sendMedia, uploadTemplateSample, graphGet, graphPost, sendText, markAsRead, uploadMedia, downloadMedia, type Media } from "./whatsapp.js";
+import { sendReaction, sendTemplate, sendMedia, uploadTemplateSample, graphGet, graphPost, sendText, markAsRead, uploadMedia, downloadMedia, type Media } from "./whatsapp.js";
 import { storageConfigured, putFile, getFile, signedUrl, storageCheck } from "./storage.js";
 import { startCampaignWorker, paramValues, render, type Param } from "./campaigns.js";
 import { aiReply, aiSettings } from "./ai.js";
@@ -88,6 +88,10 @@ async function storeWebhook(body: any): Promise<string[]> {
 
       for (const m of v.messages ?? []) {
         const kind: string = m.type;
+        if (kind === "reaction") { // an emoji on one of our messages: attach it to that message, don't make a new one
+          await db.saveReaction({ message_id: String(m.reaction?.message_id ?? ""), wa_id: m.from, name: names[m.from], emoji: String(m.reaction?.emoji ?? ""), at: Number(m.timestamp) * 1000 });
+          continue;
+        }
         const text =
           m.text?.body ??
           m.button?.text ??
@@ -587,6 +591,32 @@ app.post("/api/contacts", async (req, res) => {
   res.json({ ok: true, wa_id: wa });
 });
 
+app.post("/api/contacts/bulk", adminOnly, async (req, res) => {
+  const b = req.body ?? {};
+  const ids: string[] = Array.isArray(b.wa_ids) ? [...new Set<string>(b.wa_ids.map((x: unknown) => String(x).replace(/\D/g, "")).filter(Boolean))] : [];
+  if (!ids.length) return res.status(400).json({ error: "Choose at least one contact." });
+  if (ids.length > 5000) return res.status(400).json({ error: "Change at most 5,000 contacts at a time." });
+  let n = 0;
+  if ("assignee_id" in b) {
+    let a: number | null = null;
+    if (b.assignee_id !== null && b.assignee_id !== "") { a = Number(b.assignee_id); if (!Number.isInteger(a) || !(await db.memberExists(a))) return res.status(400).json({ error: "That team member no longer exists." }); }
+    n = await db.bulkAssign(ids, a);
+  } else if ("lead_status" in b) {
+    if (!(db.LEAD_STATUSES as readonly string[]).includes(b.lead_status)) return res.status(400).json({ error: "Unknown status." });
+    n = await db.bulkStatus(ids, b.lead_status);
+  } else return res.status(400).json({ error: "Nothing to change." });
+  res.json({ ok: true, changed: n });
+});
+app.post("/api/contacts/:wa/react", async (req, res) => {
+  const wa = req.params.wa, id = String(req.body?.message_id ?? ""), emoji = String(req.body?.emoji ?? "").trim();
+  if (emoji.length > 16) return res.status(400).json({ error: "Use one emoji." });
+  const msg = await db.messageOf(id);
+  if (!msg || msg.wa_id !== wa || msg.direction !== "in") return res.status(404).json({ error: "You can react to a customer's message." });
+  const c = await db.getContact(wa);
+  if (c && Date.now() - c.last_inbound_at > 24 * 3600 * 1000) return res.status(409).json({ error: "More than 24h since the customer last wrote, so WhatsApp won't deliver a reaction now." });
+  try { await sendReaction(wa, id, emoji); await db.saveMyReaction(id, wa, emoji); res.json({ ok: true }); }
+  catch (e: any) { res.status(502).json({ error: e.message }); }
+});
 app.patch("/api/contacts/:wa", async (req, res) => {
   const b = req.body ?? {};
   const patch: { lead_status?: string; assignee_id?: number | null; notes?: string; conv_status?: string; needs_human?: number; ai_draft?: string | null } = {};

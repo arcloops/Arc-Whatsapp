@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Contacts · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=34"></head><body data-page="contacts" data-title="Contacts">
+<title>Contacts · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=36"></head><body data-page="contacts" data-title="Contacts">
 <main class="main" id="main"><div class="page">
   <div class="ctools">
     <input class="input" id="q" type="search" placeholder="Search name or number" aria-label="Search contacts">
@@ -8,7 +8,7 @@
     <select class="select" id="fa" aria-label="Filter by owner"></select>
     <span class="muted small" id="sub"></span>
     <a class="btn ghost" href="/campaigns?upload=1" id="bulkBtn">Bulk upload</a>
-    <button class="btn ghost" id="listBtn" hidden>Add to list</button><button class="btn" id="addBtn">Add contact</button>
+    <select class="select" id="bulkOwn" hidden aria-label="Assign selected contacts" style="width:auto"></select><select class="select" id="bulkSt" hidden aria-label="Set status of selected contacts" style="width:auto"></select><button class="btn ghost" id="listBtn" hidden>Add to list</button><button class="btn" id="addBtn">Add contact</button>
   </div>
   <div class="card scroll-x" id="wrap"></div>
 </div></main>
@@ -32,7 +32,7 @@
   <div class="muted small" style="margin-top:6px">Anyone who replied STOP is never added.</div>
   <div class="err" id="lmerr" role="alert"></div>
   <div class="row"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="lmgo">Add to list</button></div></div></div>
-<script src="/assets/shell.js?v=34"></script>
+<script src="/assets/shell.js?v=36"></script>
 <script>
 const { $, esc, api, send, toast, clock, initials, title, boot } = desk;
 const ST = [["new","New"],["contacted","Contacted"],["qualified","Qualified"],["won","Won"],["lost","Lost"]];
@@ -63,6 +63,13 @@ function render() {
 }
 function paintSel() {
   const b = $("#listBtn"); if (!b) return;
+  const ow = $("#bulkOwn"), st = $("#bulkSt"); ow.hidden = st.hidden = !(admin() && sel.size);
+  if (admin() && sel.size) {
+    if (ow.options.length !== team.length + 2) ow.innerHTML = `<option value="__">Assign ${sel.size} to…</option><option value="none">Unassigned</option>` + team.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join("");
+    else ow.options[0].textContent = `Assign ${sel.size} to…`;
+    if (!st.options.length) st.innerHTML = `<option value="__">Set status…</option>` + ST.map(([k, l]) => `<option value="${k}">${l}</option>`).join("");
+    ow.value = st.value = "__";
+  }
   b.hidden = !admin(); b.textContent = sel.size ? `Add ${sel.size} to list` : "Add to list";
   const all = $("#selAll"); if (all) { const n = shown.filter((x) => sel.has(x)).length; all.checked = n > 0 && n === shown.length; all.indeterminate = n > 0 && n < shown.length; }
 }
@@ -70,6 +77,12 @@ document.addEventListener("change", (e) => {
   if (e.target.id === "selAll") { shown.forEach((x) => (e.target.checked ? sel.add(x) : sel.delete(x))); document.querySelectorAll("[data-sel]").forEach((i) => (i.checked = e.target.checked)); paintSel(); }
   else if (e.target.matches("[data-sel]")) { e.target.checked ? sel.add(e.target.dataset.sel) : sel.delete(e.target.dataset.sel); paintSel(); }
 });
+async function bulk(body, label) {
+  const ids = [...sel];
+  try { const r = await send("POST", "/contacts/bulk", { wa_ids: ids, ...body }); toast(`${r.changed} contact${r.changed === 1 ? "" : "s"} ${label}`); sel.clear(); await load(); } catch (x) { toast(x.message); paintSel(); }
+}
+$("#bulkOwn").onchange = (e) => { const v = e.target.value; if (v === "__") return; bulk({ assignee_id: v === "none" ? null : Number(v) }, v === "none" ? "set to unassigned" : "assigned to " + e.target.selectedOptions[0].textContent); };
+$("#bulkSt").onchange = (e) => { const v = e.target.value; if (v === "__") return; bulk({ lead_status: v }, "set to " + e.target.selectedOptions[0].textContent); };
 let lists = [];
 $("#listBtn").onclick = async () => {
   $("#lmerr").textContent = "";

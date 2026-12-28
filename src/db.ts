@@ -67,6 +67,11 @@ export async function initDb() {
       campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE, wa_id TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'queued', message_id TEXT, error TEXT, at BIGINT, PRIMARY KEY (campaign_id, wa_id)
     );
+    CREATE TABLE IF NOT EXISTS reactions (
+      message_id TEXT NOT NULL, wa_id TEXT NOT NULL, from_me INTEGER NOT NULL, emoji TEXT NOT NULL, at BIGINT NOT NULL,
+      PRIMARY KEY (message_id, from_me)
+    );
+    CREATE INDEX IF NOT EXISTS reactions_wa ON reactions (wa_id);
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_key TEXT;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_mime TEXT;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_name TEXT;
@@ -126,7 +131,39 @@ export const listContacts = async () =>
      ORDER BY GREATEST(c.last_at, c.created_at) DESC`)).rows;
 
 export const listMessages = async (wa: string) =>
-  (await pool.query("SELECT * FROM messages WHERE wa_id = $1 ORDER BY at ASC", [wa])).rows;
+  (await pool.query(
+    `SELECT m.*, (SELECT json_agg(json_build_object('emoji', r.emoji, 'from_me', r.from_me) ORDER BY r.at) FROM reactions r WHERE r.message_id = m.id) AS reactions
+     FROM messages m WHERE m.wa_id = $1 ORDER BY m.at ASC`, [wa])).rows;
+
+// A customer reacted to (or un-reacted from) one of our messages. Empty emoji = they removed it.
+// This is not a new message: it doesn't open the 24-hour window, but it does bump the chat and count as unread.
+export async function saveReaction(r: { message_id: string; wa_id: string; name?: string; emoji: string; at: number }) {
+  if (r.emoji) await pool.query(
+    `INSERT INTO reactions (message_id, wa_id, from_me, emoji, at) VALUES ($1,$2,0,$3,$4)
+     ON CONFLICT (message_id, from_me) DO UPDATE SET emoji = EXCLUDED.emoji, at = EXCLUDED.at`, [r.message_id, r.wa_id, r.emoji, r.at]);
+  else await pool.query("DELETE FROM reactions WHERE message_id = $1 AND from_me = 0", [r.message_id]);
+  if (r.emoji) await pool.query(
+    `INSERT INTO contacts (wa_id, name, last_at, unread, created_at) VALUES ($1,$2,$3,1,$3)
+     ON CONFLICT (wa_id) DO UPDATE SET name = COALESCE(EXCLUDED.name, contacts.name), last_at = GREATEST(contacts.last_at, EXCLUDED.last_at), unread = contacts.unread + 1`,
+    [r.wa_id, r.name ?? null, r.at]);
+}
+export async function saveMyReaction(message_id: string, wa_id: string, emoji: string) {
+  if (emoji) await pool.query(
+    `INSERT INTO reactions (message_id, wa_id, from_me, emoji, at) VALUES ($1,$2,1,$3,$4)
+     ON CONFLICT (message_id, from_me) DO UPDATE SET emoji = EXCLUDED.emoji, at = EXCLUDED.at`, [message_id, wa_id, emoji, Date.now()]);
+  else await pool.query("DELETE FROM reactions WHERE message_id = $1 AND from_me = 1", [message_id]);
+}
+export async function messageOf(id: string) { return (await pool.query("SELECT id, wa_id, direction FROM messages WHERE id = $1", [id])).rows[0] as { id: string; wa_id: string; direction: string } | undefined; }
+
+// Give several chats to one owner (or nobody) in one go.
+export async function bulkAssign(waIds: string[], assignee: number | null) {
+  const r = await pool.query("UPDATE contacts SET assignee_id = $2 WHERE wa_id = ANY($1::text[])", [waIds, assignee]);
+  return r.rowCount ?? 0;
+}
+export async function bulkStatus(waIds: string[], status: string) {
+  const r = await pool.query("UPDATE contacts SET lead_status = $2 WHERE wa_id = ANY($1::text[])", [waIds, status]);
+  return r.rowCount ?? 0;
+}
 
 export const markRead = (wa: string) => pool.query("UPDATE contacts SET unread = 0 WHERE wa_id = $1", [wa]);
 export const setAiPaused = (wa: string, v: boolean) =>
