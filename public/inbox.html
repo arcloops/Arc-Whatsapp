@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inbox · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=20"></head>
+<title>Inbox · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=22"></head>
 <body data-page="inbox" data-title="Inbox">
 <main class="main" id="main" style="overflow:hidden">
   <div class="inbox" id="inbox">
@@ -16,7 +16,7 @@
     <aside class="dpanel" id="dpanel" aria-label="Details"></aside>
   </div>
 </main>
-<script src="/assets/shell.js?v=20"></script>
+<script src="/assets/shell.js?v=22"></script>
 <script>
 const { $, esc, api, send, toast, clock, initials, title, boot } = desk;
 let me, contacts = [], team = [], cur = null, msgs = [], tab = "all", mode = "reply", details = false, sig = "", lsig = "";
@@ -147,7 +147,7 @@ async function loadMsgs(scroll) {
     if (x.direction === "note") html += `<div class="note"><div class="who">Private note · ${x.by === "ai" ? "AI" : esc(x.by)} · ${t}</div><div class="bub">${esc(x.body)}</div></div>`;
     else if (x.direction === "in") html += `<div class="m in"><div class="who">${esc(title(byId(id) || { wa_id: id }))} · ${t}</div><div class="bub">${fileHtml(x)}${bodyHtml(x)}</div></div>`;
     else { const st = ({ sent: "Sent", delivered: "Delivered", read: "Read", failed: "Not delivered" })[x.status] || "";
-      html += `<div class="m out ${x.by === "ai" ? "ai" : ""}"><div class="who">${x.by === "ai" ? "AI assistant" : "Team"} · ${t}</div><div class="bub">${tagHtml(x.body)}</div><div class="st">${st}</div>${x.error ? `<div class="why" title="${esc(desk.failWhy(x.error).full)}">${esc(desk.failWhy(x.error).text)}</div>` : ""}</div>`; }
+      html += `<div class="m out ${x.by === "ai" ? "ai" : ""}"><div class="who">${x.by === "ai" ? "AI assistant" : "Team"} · ${t}</div><div class="bub">${tagHtml(x.body)}</div><div class="st ${x.status}">${x.status === "read" ? "✓✓ " : x.status === "delivered" ? "✓✓ " : x.status === "sent" ? "✓ " : ""}${st}</div>${x.error ? `<div class="why" title="${esc(desk.failWhy(x.error).full)}">${esc(desk.failWhy(x.error).text)}</div>` : ""}</div>`; }
   }
   box.innerHTML = html || '<div class="empty">No messages yet.</div>';
   if (scroll || near) box.scrollTop = box.scrollHeight;
