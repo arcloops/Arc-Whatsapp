@@ -265,6 +265,7 @@ function normalisePhone(raw: string, cc: string): string | null {
   let d = String(raw ?? "").replace(/\D/g, "");
   if (d.startsWith("00")) d = d.slice(2);
   else if (d.startsWith("0")) d = cc + d.slice(1);
+  else if (cc === "880" && /^1[3-9]\d{8}$/.test(d)) d = cc + d; // spreadsheets drop the leading 0 of Bangladeshi numbers
   return d.length >= 8 && d.length <= 15 ? d : null;
 }
 app.post("/api/lists/import", adminOnly, async (req, res) => {
