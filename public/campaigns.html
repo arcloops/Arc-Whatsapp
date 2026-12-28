@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=38"></head>
+<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=39"></head>
 <body data-page="campaigns" data-title="Campaigns">
 <main class="main" id="main"><div class="page">
   <div id="denied" hidden class="card pad"><b>Only admins can run campaigns.</b><p class="muted">Ask an admin to send messages to a list.</p></div>
@@ -108,10 +108,10 @@
   <div class="err" id="terr" role="alert"></div>
   <div class="row"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="tsub">Submit to Meta for review</button></div></div></div>
 
-<script src="/assets/shell.js?v=38"></script>
+<script src="/assets/shell.js?v=39"></script>
 <script>
 const { $, esc, api, send, toast, ago } = desk;
-const RATE = { MARKETING: 0.07, UTILITY: 0.004, AUTHENTICATION: 0.004 };
+const RATE = { MARKETING: 0.0732, UTILITY: 0.0037, AUTHENTICATION: 0.0037 };
 const MEDIA_TYPES = ["IMAGE", "VIDEO", "DOCUMENT"];
 const MEDIA_ACCEPT = { image: ".jpg,.jpeg,.png,image/jpeg,image/png", video: ".mp4,video/mp4", document: ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt" };
 const MEDIA_LIMIT = { image: 5, video: 16, document: 16 };

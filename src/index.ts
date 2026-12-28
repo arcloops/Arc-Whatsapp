@@ -234,7 +234,7 @@ app.get("/api/status", async (_req, res) => {
   res.json({ connected: !!(config.token && config.phoneNumberId), ai: { mode: a.mode, key: !!config.anthropicKey } });
 });
 // Prices used for the estimates. Meta's invoice and Anthropic's console are the source of truth.
-const META_RATE: Record<string, number> = { MARKETING: 0.07, UTILITY: 0.004, AUTHENTICATION: 0.004 }; // USD per template message
+const META_RATE: Record<string, number> = { MARKETING: 0.0732, UTILITY: 0.0037, AUTHENTICATION: 0.0037 }; // USD per delivered template message, Bangladesh list rates
 const AI_RATE = { in: 0.10 / 1e6, out: 0.50 / 1e6 }; // claude-haiku-5-5, USD per token (prompts under 100k tokens)
 app.get("/api/usage", adminOnly, async (_req, res) => {
   const u = await db.usageByMonth();
