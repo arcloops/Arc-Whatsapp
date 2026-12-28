@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=30"></head>
+<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=31"></head>
 <body data-page="campaigns" data-title="Campaigns">
 <main class="main" id="main"><div class="page">
   <div id="denied" hidden class="card pad"><b>Only admins can run campaigns.</b><p class="muted">Ask an admin to send messages to a list.</p></div>
@@ -98,7 +98,7 @@
   <div class="err" id="terr" role="alert"></div>
   <div class="row"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="tsub">Submit to Meta for review</button></div></div></div>
 
-<script src="/assets/shell.js?v=30"></script>
+<script src="/assets/shell.js?v=31"></script>
 <script>
 const { $, esc, api, send, toast, ago } = desk;
 const RATE = { MARKETING: 0.07, UTILITY: 0.004, AUTHENTICATION: 0.004 };
@@ -244,21 +244,36 @@ function parseCSV(text) {
   row.push(cell); if (row.some((x) => x.trim())) rows.push(row); return rows;
 }
 const digits = (s) => String(s || "").replace(/\D/g, "");
+let lastCols = { header: false, names: [], phone: "" };
 function parseInput() {
   const rows = parseCSV($("#paste").value); if (!rows.length) return [];
-  const head = rows[0].map((c) => c.trim().toLowerCase()); let pi = head.findIndex((h) => /phone|mobile|number|whatsapp|contact/.test(h)), ni = head.findIndex((h) => /^(full )?name$|first name/.test(h));
-  const body = pi >= 0 || ni >= 0 ? rows.slice(1) : rows;
-  return body.map((r) => { let p = pi, n = ni;
-    if (p < 0) { p = r.findIndex((c) => digits(c).length >= 8); if (p < 0) p = 0; }
-    if (n < 0) n = r.findIndex((c, i) => i !== p && c.trim() && digits(c).length < 6);
-    return { phone: r[p] ?? "", name: n >= 0 ? (r[n] ?? "").trim() : "" }; });
+  const clean = (c) => c.trim().toLowerCase().replace(/[_\-.]+/g, " ").replace(/\s+/g, " ");
+  const head = rows[0].map(clean);
+  const hasNum = rows[0].some((c) => digits(c).length >= 8);
+  const isHead = !hasNum && rows[0].some((c) => /[a-z]/i.test(c));
+  let pi = -1, ni = -1, fi = -1, li = -1;
+  if (isHead) {
+    pi = head.findIndex((h) => /phone|mobile|whatsapp|msisdn|cell|tel$|contact no|contact number|number/.test(h));
+    ni = head.findIndex((h) => /^(full |customer |contact |display )?name$/.test(h));
+    fi = head.findIndex((h) => /^(first|given) ?name$|^first$/.test(h)); li = head.findIndex((h) => /^(last|sur|family) ?name$|^last$/.test(h));
+  }
+  const body = isHead ? rows.slice(1) : rows;
+  lastCols = { header: isHead, names: isHead ? rows[0].map((c) => c.trim()) : [], phone: pi >= 0 ? rows[0][pi].trim() : "" };
+  return body.map((r) => { let p = pi;
+    if (p < 0) { p = r.findIndex((c) => digits(c).length >= 8 && !/@/.test(c)); if (p < 0) p = 0; }
+    let name = "";
+    if (ni >= 0) name = (r[ni] ?? "").trim();
+    else if (fi >= 0 || li >= 0) name = [r[fi], r[li]].filter(Boolean).join(" ").trim();
+    else { const n = r.findIndex((c, i) => i !== p && c.trim() && digits(c).length < 6 && !/@/.test(c)); name = n >= 0 ? (r[n] ?? "").trim() : ""; }
+    return { phone: r[p] ?? "", name }; });
 }
 function norm(raw, cc) { let d = digits(raw); if (d.startsWith("00")) d = d.slice(2); else if (d.startsWith("0")) d = cc + d.slice(1); return d.length >= 8 && d.length <= 15 ? d : null; }
 function updatePreview() {
   parsed = parseInput(); const cc = digits($("#lcc").value) || "880", seen = new Set(); let bad = 0, dup = 0; const rows = [];
   for (const r of parsed) { const n = norm(r.phone, cc); if (!n) bad++; else if (seen.has(n)) dup++; else seen.add(n); if (rows.length < 5) rows.push({ name: r.name, n, ok: !!n && (rows.every((x) => x.n !== n)) }); }
   $("#prevBox").hidden = !parsed.length;
-  $("#prev").innerHTML = parsed.length ? `<b>${seen.size.toLocaleString()} valid numbers</b>${dup ? ", " + dup + " duplicates removed" : ""}${bad ? ", <b>" + bad + " look invalid</b> and will be skipped" : ""}. First rows:` : "";
+  const colNote = parsed.length && lastCols.header ? (lastCols.phone ? `<div class="muted small" style="margin-bottom:6px">Reading phone numbers from the "${esc(lastCols.phone)}" column.</div>` : seen.size ? "" : `<div class="err" style="display:block;margin-bottom:8px">No phone column found. Your file has these columns: ${esc(lastCols.names.join(", "))}. Add a column called <b>phone</b> with the WhatsApp numbers, then upload again. Emails alone can't be used for WhatsApp.</div>`) : "";
+  $("#prev").innerHTML = parsed.length ? colNote + `<b>${seen.size.toLocaleString()} valid numbers</b>${dup ? ", " + dup + " duplicates removed" : ""}${bad ? ", <b>" + bad + " look invalid</b> and will be skipped" : ""}. First rows:` : "";
   $("#pvt").innerHTML = rows.length ? `<tr><th>Name</th><th>Number we will use</th></tr>` + rows.map((r) => `<tr><td>${esc(r.name || "–")}</td><td>${r.n ? "+" + r.n : "<b>Invalid</b>"}</td></tr>`).join("") : "";
 }
 $("#paste").addEventListener("input", updatePreview); $("#lcc").addEventListener("input", updatePreview);
