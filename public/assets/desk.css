@@ -782,3 +782,10 @@ a.tile:hover { box-shadow: 0 1px 6px rgba(11, 20, 26, .12); border: 0; }
 .card select.select.sm, .tbl select.select { background-color: var(--wa-panel); border: 1px solid transparent; }
 
 select.select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23667781' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px; }
+
+/* ===== v13 header type chooser ===== */
+.seg { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.seg button { border: 1px solid #D1D7DB; background: #fff; border-radius: 999px; padding: 8px 14px; font-size: 14px; color: var(--wa-ink); cursor: pointer; }
+.seg button:hover { background: var(--wa-panel); }
+.seg button.on { background: var(--wa-green); border-color: var(--wa-green); color: #fff; font-weight: 600; }
+.tfile .btn { background: var(--wa-green); color: #fff; border-color: var(--wa-green); }

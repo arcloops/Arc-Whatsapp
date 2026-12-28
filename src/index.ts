@@ -330,9 +330,19 @@ app.post("/api/templates/sample", adminOnly, express.raw({ type: () => true, lim
 app.post("/api/templates", adminOnly, async (req, res) => {
   const b = req.body ?? {};
   const name = String(b.name ?? "").trim().toLowerCase(), body = String(b.body ?? "").trim();
-  const category = b.category === "UTILITY" ? "UTILITY" : "MARKETING";
+  const category = ["UTILITY", "AUTHENTICATION"].includes(b.category) ? b.category : "MARKETING";
   const language = ["en_US", "en", "en_GB", "bn", "ar", "hi", "ur"].includes(b.language) ? b.language : "en_US";
   if (!/^[a-z0-9_]{3,60}$/.test(name)) return res.status(400).json({ error: "Name: 3 to 60 lowercase letters, numbers or underscores." });
+  if (category === "AUTHENTICATION") {
+    if (!config.token || !config.wabaId) return res.status(409).json({ error: "Set WHATSAPP_BUSINESS_ACCOUNT_ID on the server first." });
+    const exp = Number(b.expiry) || 0;
+    if (exp && (exp < 1 || exp > 90)) return res.status(400).json({ error: "Expiry must be 1 to 90 minutes." });
+    const comps: any[] = [{ type: "BODY", add_security_recommendation: b.security !== false }];
+    if (exp) comps.push({ type: "FOOTER", code_expiration_minutes: exp });
+    comps.push({ type: "BUTTONS", buttons: [{ type: "OTP", otp_type: "COPY_CODE", text: "Copy code" }] });
+    try { const r = await graphPost(`${config.wabaId}/message_templates`, { name, language, category, components: comps }); return res.json({ ok: true, id: r.id, status: r.status }); }
+    catch (e: any) { return res.status(422).json({ error: e.message }); }
+  }
   if (body.length < 5 || body.length > 1024) return res.status(400).json({ error: "The message must be 5 to 1,024 characters." });
   const vars = [...body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
   if (vars.some((n, i) => n !== i + 1)) return res.status(400).json({ error: "Number the variables in order: {{1}}, {{2}}, …" });

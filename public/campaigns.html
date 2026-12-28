@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=31"></head>
+<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=33"></head>
 <body data-page="campaigns" data-title="Campaigns">
 <main class="main" id="main"><div class="page">
   <div id="denied" hidden class="card pad"><b>Only admins can run campaigns.</b><p class="muted">Ask an admin to send messages to a list.</p></div>
@@ -80,10 +80,19 @@
   <div class="tgrid">
   <div class="tform">
     <label class="l" for="tn">Name</label><input class="input" id="tn" maxlength="60" placeholder="eid_offer_2026" autocapitalize="none">
-    <div class="fgrid"><div><label class="l" for="tc">Type</label><select class="select" id="tc" style="width:100%"><option value="MARKETING">Marketing (offers, news)</option><option value="UTILITY">Utility (orders, updates)</option></select></div>
+    <div class="fgrid"><div><label class="l" for="tc">Type</label><select class="select" id="tc" style="width:100%"><option value="MARKETING">Marketing (offers, news)</option><option value="UTILITY">Utility (orders, updates)</option><option value="AUTHENTICATION">Authentication (login codes)</option></select></div>
     <div><label class="l" for="tl">Language</label><select class="select" id="tl" style="width:100%"><option value="en_US">English (US)</option><option value="en">English</option><option value="en_GB">English (UK)</option><option value="bn">Bangla</option><option value="ar">Arabic</option><option value="hi">Hindi</option><option value="ur">Urdu</option></select></div></div>
-    <label class="l" for="th">Header <span class="muted">(optional)</span></label>
-    <select class="select" id="th" style="width:100%"><option value="none">No header</option><option value="text">Text</option><option value="image">Image</option><option value="video">Video</option><option value="document">Document (PDF, Word, Excel…)</option></select>
+    <div id="tauth" hidden>
+      <div class="muted small" style="margin-top:10px">A login-code template is a fixed message from WhatsApp that carries a one-time code, like <b>123456 is your verification code.</b> You can't change its words. Use it when you send codes from your own app or website.</div>
+      <label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:14px;font-size:14px"><input type="checkbox" id="tasec" checked> Add "For your security, do not share this code."</label>
+      <label class="l" for="taexp">Code expires after</label>
+      <select class="select" id="taexp" style="width:100%"><option value="">Don't show an expiry</option><option value="5">5 minutes</option><option value="10" selected>10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select>
+      <div class="muted small" style="margin-top:8px">The button is always "Copy code". These templates can't be used in campaigns, only for codes sent by your app.</div>
+    </div>
+    <div id="tnorm">
+    <label class="l">Header <span class="muted">(optional: add an image, video or document on top of your message)</span></label>
+    <div class="seg" id="thseg" role="group" aria-label="Header type"><button type="button" data-h="none">None</button><button type="button" data-h="text">Text</button><button type="button" data-h="image">🖼 Image</button><button type="button" data-h="video">🎬 Video</button><button type="button" data-h="document">📄 Document</button></div>
+    <select class="select" id="th" hidden style="width:100%"><option value="none">No header</option><option value="text">Text</option><option value="image">Image</option><option value="video">Video</option><option value="document">Document (PDF, Word, Excel…)</option></select>
     <div id="thx" hidden></div>
     <label class="l" for="tb">Message</label><textarea class="input" id="tb" rows="5" maxlength="1024" placeholder="Hi {{1}}, our Eid sale starts today. Reply here to order."></textarea>
     <div class="muted small" style="margin-top:6px">Use <code>{{1}}</code>, <code>{{2}}</code> for names or details that change per person. <span id="tcount">0 / 1024</span></div>
@@ -92,13 +101,14 @@
     <label class="l">Buttons <span class="muted">(optional, up to 3)</span></label>
     <div id="tbtns"></div>
     <button class="btn ghost sm" id="tbadd" type="button">+ Add a button</button>
+    </div>
   </div>
   <div class="tprev"><div class="muted small" style="margin-bottom:8px">Preview</div><div class="wa" id="tpv"></div><div class="muted small" style="margin-top:10px">Customers see this on WhatsApp. Variables show your example values.</div></div>
   </div>
   <div class="err" id="terr" role="alert"></div>
   <div class="row"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="tsub">Submit to Meta for review</button></div></div></div>
 
-<script src="/assets/shell.js?v=31"></script>
+<script src="/assets/shell.js?v=33"></script>
 <script>
 const { $, esc, api, send, toast, ago } = desk;
 const RATE = { MARKETING: 0.07, UTILITY: 0.004, AUTHENTICATION: 0.004 };
@@ -193,7 +203,7 @@ $("#cl").onchange = () => { const l = lists.find((x) => x.id === Number($("#cl")
 async function newCampaign() {
   $("#cerr").textContent = ""; $("#rev").hidden = true; $("#go").hidden = true; $("#review").hidden = false; $("#cn").value = "";
   if (!tpls.length) { try { await loadTpls(); } catch (e) { toast(e.message); } }
-  const ok = tpls.filter((t) => t.status === "APPROVED" && (!t.hasMedia || MEDIA_TYPES.includes(t.header)) && !t.hasButtonsWithVars);
+  const ok = tpls.filter((t) => t.status === "APPROVED" && (!t.hasMedia || MEDIA_TYPES.includes(t.header)) && !t.hasButtonsWithVars && t.category !== "AUTHENTICATION");
   $("#cl").innerHTML = lists.length ? lists.map((l) => `<option value="${l.id}">${esc(l.name)} (${l.members})</option>`).join("") : '<option value="">No lists yet. Import contacts first.</option>';
   $("#ct").innerHTML = ok.length ? ok.map((t) => `<option value="${esc(t.name)}|${esc(t.language)}">${esc(t.name)} · ${esc(t.language)} · ${esc(t.category.toLowerCase())}</option>`).join("") : '<option value="">No approved templates yet. Create one on the Templates tab.</option>';
   $("#cl").onchange(); paintVars(); show("#cm");
@@ -338,7 +348,7 @@ function resetT() {
   if (T.header.url) URL.revokeObjectURL(T.header.url);
   T = { header: blankHeader(), buttons: [] };
   ["#tn", "#tb", "#tf"].forEach((k) => ($(k).value = ""));
-  $("#th").value = "none"; $("#tex").innerHTML = ""; $("#terr").textContent = ""; $("#tcount").textContent = "0 / 1024";
+  $("#th").value = "none"; $("#tc").value = "MARKETING"; $("#tauth").hidden = true; $("#tnorm").hidden = false; $("#tex").innerHTML = ""; $("#terr").textContent = ""; $("#tcount").textContent = "0 / 1024";
   drawHeader(); drawButtons(); drawPreview();
 }
 $("#tNew").onclick = () => { resetT(); show("#tm"); };
@@ -351,10 +361,12 @@ $("#tb").addEventListener("input", () => {
 });
 function drawHeader() {
   const h = T.header, box = $("#thx");
+  document.querySelectorAll("#thseg button").forEach((b) => b.classList.toggle("on", b.dataset.h === h.type)); $("#th").value = h.type;
   box.hidden = h.type === "none";
   if (h.type === "text") box.innerHTML = `<input class="input" id="tht" maxlength="60" placeholder="Eid sale starts today" value="${esc(h.text)}" style="margin-top:8px"><div class="muted small" style="margin-top:4px">Up to 60 characters, no variables.</div>`;
   else if (h.type !== "none") box.innerHTML = `<div class="tfile"><button class="btn ghost sm" id="thf" type="button">${h.handle ? "Change sample" : "Choose a sample " + h.type}</button><span class="muted small">${h.handle ? "✓ " + esc(h.name) : "Meta needs a sample to review. Customers get the real file when you send the campaign."}</span></div><input type="file" id="thfi" hidden accept="${MEDIA_ACCEPT[h.type]}"><div class="muted small" style="margin-top:4px">${h.type === "image" ? "JPG or PNG, up to 5 MB." : h.type === "video" ? "MP4, up to 16 MB." : "PDF, Word, Excel, PowerPoint or text, up to 16 MB."}</div>`;
 }
+$("#thseg").addEventListener("click", (e) => { const b = e.target.closest("button[data-h]"); if (!b) return; $("#th").value = b.dataset.h; $("#th").onchange(); });
 $("#th").onchange = () => { if (T.header.url) URL.revokeObjectURL(T.header.url); T.header = { ...blankHeader(), type: $("#th").value }; drawHeader(); drawPreview(); };
 document.addEventListener("click", (e) => { if (e.target.id === "thf") $("#thfi").click(); });
 document.addEventListener("change", async (e) => {
@@ -388,7 +400,11 @@ $("#tbtns").addEventListener("input", (e) => {
 });
 $("#tbtns").addEventListener("change", (e) => { const r = e.target.closest(".tbtn"); if (r && e.target.matches("[data-bt]")) { T.buttons[r.dataset.i].type = e.target.value; drawButtons(); drawPreview(); } });
 $("#tbtns").addEventListener("click", (e) => { const r = e.target.closest(".tbtn"); if (r && e.target.closest("[data-brm]")) { T.buttons.splice(Number(r.dataset.i), 1); drawButtons(); drawPreview(); } });
+function isAuth() { return $("#tc").value === "AUTHENTICATION"; }
+$("#tc").addEventListener("change", () => { $("#tauth").hidden = !isAuth(); $("#tnorm").hidden = isAuth(); drawPreview(); });
+document.addEventListener("change", (e) => { if (e.target.id === "tasec" || e.target.id === "taexp") drawPreview(); });
 function drawPreview() {
+  if (isAuth()) { const m = $("#taexp").value; $("#tpv").innerHTML = `<div class="wbub"><div class="wbd"><b>123456</b> is your verification code.${$("#tasec").checked ? " For your security, do not share this code." : ""}</div>${m ? `<div class="wf">This code expires in ${esc(m)} minutes.</div>` : ""}<div class="wt">10:30</div></div><div class="wb">⧉ Copy code</div>`; return; }
   const ex = [...document.querySelectorAll("[data-ex]")].map((i) => i.value), h = T.header;
   const body = esc($("#tb").value || "Your message appears here.").replace(/\{\{(\d+)\}\}/g, (m, n) => `<b>${esc(ex[n - 1] || m)}</b>`);
   const head = h.type === "text" ? `<div class="wh">${esc(h.text || "Header")}</div>`
@@ -402,6 +418,11 @@ function drawPreview() {
 $("#tf").addEventListener("input", drawPreview);
 $("#tsub").onclick = async () => {
   $("#terr").textContent = "";
+  if (isAuth()) {
+    $("#tsub").disabled = true;
+    try { await send("POST", "/templates", { name: $("#tn").value, category: "AUTHENTICATION", language: $("#tl").value, security: $("#tasec").checked, expiry: $("#taexp").value ? Number($("#taexp").value) : 0 }); hide("#tm"); toast("Submitted. Meta will review it; refresh in a few minutes."); await loadTpls(); } catch (x) { $("#terr").textContent = x.message; }
+    $("#tsub").disabled = false; return;
+  }
   const h = T.header, header = h.type === "text" ? { type: "text", text: h.text } : h.type === "none" ? { type: "none" } : { type: h.type, handle: h.handle };
   const buttons = T.buttons.map((b) => ({ type: b.type, text: b.text, url: b.url, phone: b.phone }));
   $("#tsub").disabled = true;
