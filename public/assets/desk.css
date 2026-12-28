@@ -773,3 +773,12 @@ a.tile:hover { box-shadow: 0 1px 6px rgba(11, 20, 26, .12); border: 0; }
 .tbtn { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1.2fr) 32px; gap: 8px; margin-bottom: 8px; align-items: center; }
 .tbtn .icon { width: 32px; height: 32px; }
 @media (max-width: 860px) { .tgrid { grid-template-columns: 1fr; } .tprev { position: static; order: 2; } .wa { min-height: 0; } .tbtn { grid-template-columns: 1fr 1fr; } .tbtn .icon { justify-self: end; } }
+
+/* ===== v12 controls that sit on the grey page need a visible box ===== */
+.ctools .input, .ctools .select, .page > .row .select, .page > .row .input, .page > .tools .select, .page > .tools .input,
+.page select.select:not(.sm), .page input.input:not(.sm) { background-color: #fff; border: 1px solid #D1D7DB; border-radius: 8px; }
+.ctools .input, .ctools .select { height: 40px; }
+.ctools .input:focus, .ctools .select:focus, .page .input:focus, .page .select:focus { border-color: var(--wa-green); box-shadow: 0 0 0 3px rgba(0,168,132,.15); outline: none; }
+.card select.select.sm, .tbl select.select { background-color: var(--wa-panel); border: 1px solid transparent; }
+
+select.select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23667781' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px; }
