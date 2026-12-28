@@ -90,3 +90,20 @@ export async function sendMedia(to: string, type: "image" | "video" | "audio" | 
   if (!res.ok) throw new Error(json?.error?.error_user_msg ?? json?.error?.message ?? `WhatsApp send failed (${res.status})`);
   return json.messages[0].id as string;
 }
+
+// Meta wants a sample of a template's image, video or document header. That goes through the separate
+// Resumable Upload API (not the media endpoint) and returns a "handle" used only for review.
+export async function uploadTemplateSample(buf: Buffer, mime: string, name: string): Promise<string> {
+  let appId = config.appId;
+  if (!appId) { const a: any = await graphGet("app").catch(() => null); appId = a?.id ?? ""; }
+  if (!appId) throw new Error("Could not find the Meta app. Set META_APP_ID on the server.");
+  const root = `${config.graphBase}/${config.graphVersion}`;
+  const q = new URLSearchParams({ file_length: String(buf.length), file_type: mime, file_name: name });
+  const s1 = await fetch(`${root}/${appId}/uploads?${q}`, { method: "POST", headers: { Authorization: `Bearer ${config.token}` } });
+  const j1: any = await s1.json().catch(() => ({}));
+  if (!s1.ok || !j1.id) throw new Error(j1?.error?.error_user_msg ?? j1?.error?.message ?? `Sample upload failed (${s1.status})`);
+  const s2 = await fetch(`${root}/${j1.id}`, { method: "POST", headers: { Authorization: `OAuth ${config.token}`, file_offset: "0" }, body: new Uint8Array(buf) });
+  const j2: any = await s2.json().catch(() => ({}));
+  if (!s2.ok || !j2.h) throw new Error(j2?.error?.error_user_msg ?? j2?.error?.message ?? `Sample upload failed (${s2.status})`);
+  return j2.h as string;
+}

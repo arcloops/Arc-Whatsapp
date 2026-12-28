@@ -317,6 +317,37 @@ export async function importContacts(rows: ImportRow[], listName: string, by: st
   } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); }
 }
 
+// Adds people who already exist as contacts (they wrote to us, or we wrote to them) to a list.
+// consent = the team confirms these people agreed to hear from us. Without it they are added but campaigns skip them.
+export async function addToList(target: { listId?: number; name?: string }, waIds: string[], by: string, consent: boolean) {
+  const c = await pool.connect();
+  try {
+    await c.query("BEGIN");
+    const now = Date.now();
+    let listId = target.listId, listName = "";
+    if (listId) {
+      const r = await c.query("SELECT id, name FROM lists WHERE id = $1", [listId]);
+      if (!r.rowCount) throw new Error("That list no longer exists.");
+      listName = r.rows[0].name;
+    } else {
+      const l = await c.query(`INSERT INTO lists (name, created_by, created_at) VALUES ($1,$2,$3) ON CONFLICT (lower(name)) DO UPDATE SET name = lists.name RETURNING id, name`, [target.name, by, now]);
+      listId = l.rows[0].id; listName = l.rows[0].name;
+    }
+    let added = 0, alreadyIn = 0, optedOut = 0, eligible = 0, notEligible = 0, missing = 0;
+    for (const wa of [...new Set(waIds)]) {
+      const ct = await c.query("SELECT opt_in FROM contacts WHERE wa_id = $1", [wa]);
+      if (!ct.rowCount) { missing++; continue; }
+      if (ct.rows[0].opt_in === -1) { optedOut++; continue; } // they said STOP: never add them back
+      const ins = await c.query("INSERT INTO list_members (list_id, wa_id) VALUES ($1,$2) ON CONFLICT DO NOTHING", [listId, wa]);
+      if (ins.rowCount) added++; else alreadyIn++;
+      if (consent && ct.rows[0].opt_in !== 1) await c.query("UPDATE contacts SET opt_in = 1, opt_in_at = $2, opt_in_source = $3 WHERE wa_id = $1", [wa, now, `Added to a list by ${by} (consent confirmed)`]);
+      if (consent || ct.rows[0].opt_in === 1) eligible++; else notEligible++;
+    }
+    await c.query("COMMIT");
+    return { listId, listName, added, alreadyIn, optedOut, eligible, notEligible, missing };
+  } catch (e) { await c.query("ROLLBACK").catch(() => {}); throw e; } finally { c.release(); }
+}
+
 export const listLists = async () =>
   (await pool.query(
     `SELECT l.id, l.name, l.created_at, COUNT(m.wa_id)::int AS members,

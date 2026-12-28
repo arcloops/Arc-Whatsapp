@@ -753,3 +753,23 @@ a.tile:hover { box-shadow: 0 1px 6px rgba(11, 20, 26, .12); border: 0; }
 .lightbox img { max-width: 100%; max-height: calc(100vh - 90px); border-radius: 4px; }
 .lightbox button { position: absolute; top: 16px; right: 20px; background: none; border: 0; color: #fff; font-size: 22px; cursor: pointer; }
 .lightbox .lbd { position: absolute; bottom: 18px; color: #fff; text-decoration: underline; font-size: 13px; }
+
+/* ===== v11 template builder ===== */
+.modal.wide { max-width: 940px; }
+.tgrid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; margin-top: 10px; }
+.tprev { position: sticky; top: 0; align-self: start; }
+.wa { background: var(--wa-canvas); border-radius: 12px; padding: 16px; min-height: 220px; }
+.wbub { background: #fff; border-radius: 8px; border-top-left-radius: 0; padding: 4px; box-shadow: 0 1px .5px rgba(11, 20, 26, .13); max-width: 100%; font-size: 14px; line-height: 1.4; overflow: hidden; }
+.wbub img, .wbub video { display: block; width: 100%; border-radius: 6px; max-height: 190px; object-fit: cover; }
+.wph { background: #C5CED3; color: #fff; border-radius: 6px; height: 120px; display: grid; place-items: center; font-weight: 600; }
+.wh { padding: 6px 6px 2px; font-weight: 700; }
+.wbd { padding: 6px 7px 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wf { padding: 2px 7px; color: var(--wa-sub); font-size: 12.5px; }
+.wt { text-align: right; padding: 0 7px 3px; font-size: 11px; color: var(--wa-sub); }
+.wb { background: #fff; color: #027EB5; text-align: center; font-weight: 500; padding: 9px; margin-top: 3px; border-radius: 8px; box-shadow: 0 1px .5px rgba(11, 20, 26, .13); font-size: 14px; }
+.wdoc { display: flex; align-items: center; gap: 8px; background: var(--wa-panel); border-radius: 6px; padding: 10px; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wdoc span { background: var(--wa-green); color: #fff; font-size: 9px; font-weight: 700; padding: 6px 5px; border-radius: 4px; }
+.tfile { display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+.tbtn { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1.2fr) 32px; gap: 8px; margin-bottom: 8px; align-items: center; }
+.tbtn .icon { width: 32px; height: 32px; }
+@media (max-width: 860px) { .tgrid { grid-template-columns: 1fr; } .tprev { position: static; order: -1; } .tbtn { grid-template-columns: 1fr 1fr; } .tbtn .icon { justify-self: end; } }

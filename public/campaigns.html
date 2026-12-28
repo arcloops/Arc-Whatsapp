@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=25"></head>
+<title>Campaigns · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=27"></head>
 <body data-page="campaigns" data-title="Campaigns">
 <main class="main" id="main"><div class="page">
   <div id="denied" hidden class="card pad"><b>Only admins can run campaigns.</b><p class="muted">Ask an admin to send messages to a list.</p></div>
@@ -75,16 +75,30 @@
 
 <div class="back" id="dm"><div class="modal" style="max-width:720px" role="dialog" aria-modal="true" aria-labelledby="dT"><h2 id="dT"></h2><div class="muted" id="dS"></div><div id="dB"></div><div class="row" id="dA"></div></div></div>
 
-<div class="back" id="tm"><div class="modal" style="max-width:520px" role="dialog" aria-modal="true" aria-labelledby="tT"><h2 id="tT">Create a template</h2>
-  <label class="l" for="tn">Name</label><input class="input" id="tn" maxlength="60" placeholder="eid_offer_2026" autocapitalize="none">
-  <div class="fgrid"><div><label class="l" for="tc">Type</label><select class="select" id="tc" style="width:100%"><option value="MARKETING">Marketing (offers, news)</option><option value="UTILITY">Utility (orders, updates)</option></select></div>
-  <div><label class="l" for="tl">Language</label><select class="select" id="tl" style="width:100%"><option value="en_US">English (US)</option><option value="en">English</option><option value="bn">Bangla</option></select></div></div>
-  <label class="l" for="tb">Message</label><textarea class="input" id="tb" rows="5" maxlength="1024" placeholder="Hi {{1}}, our Eid sale starts today. Reply here to order."></textarea>
-  <div class="muted small" style="margin-top:6px">Use <code>{{1}}</code>, <code>{{2}}</code> for names or details that change per person.</div>
-  <div id="tex"></div><div class="err" id="terr" role="alert"></div>
+<div class="back" id="tm"><div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="tT"><h2 id="tT">Create a template</h2>
+  <div class="muted small">Meta reviews every template before it can be sent. Review usually takes minutes to a few hours.</div>
+  <div class="tgrid">
+  <div class="tform">
+    <label class="l" for="tn">Name</label><input class="input" id="tn" maxlength="60" placeholder="eid_offer_2026" autocapitalize="none">
+    <div class="fgrid"><div><label class="l" for="tc">Type</label><select class="select" id="tc" style="width:100%"><option value="MARKETING">Marketing (offers, news)</option><option value="UTILITY">Utility (orders, updates)</option></select></div>
+    <div><label class="l" for="tl">Language</label><select class="select" id="tl" style="width:100%"><option value="en_US">English (US)</option><option value="en">English</option><option value="en_GB">English (UK)</option><option value="bn">Bangla</option><option value="ar">Arabic</option><option value="hi">Hindi</option><option value="ur">Urdu</option></select></div></div>
+    <label class="l" for="th">Header <span class="muted">(optional)</span></label>
+    <select class="select" id="th" style="width:100%"><option value="none">No header</option><option value="text">Text</option><option value="image">Image</option><option value="video">Video</option><option value="document">Document (PDF, Word, Excel…)</option></select>
+    <div id="thx" hidden></div>
+    <label class="l" for="tb">Message</label><textarea class="input" id="tb" rows="5" maxlength="1024" placeholder="Hi {{1}}, our Eid sale starts today. Reply here to order."></textarea>
+    <div class="muted small" style="margin-top:6px">Use <code>{{1}}</code>, <code>{{2}}</code> for names or details that change per person. <span id="tcount">0 / 1024</span></div>
+    <div id="tex"></div>
+    <label class="l" for="tf">Footer <span class="muted">(optional, small grey text)</span></label><input class="input" id="tf" maxlength="60" placeholder="Reply STOP to opt out">
+    <label class="l">Buttons <span class="muted">(optional, up to 3)</span></label>
+    <div id="tbtns"></div>
+    <button class="btn ghost sm" id="tbadd" type="button">+ Add a button</button>
+  </div>
+  <div class="tprev"><div class="muted small" style="margin-bottom:8px">Preview</div><div class="wa" id="tpv"></div><div class="muted small" style="margin-top:10px">Customers see this on WhatsApp. Variables show your example values.</div></div>
+  </div>
+  <div class="err" id="terr" role="alert"></div>
   <div class="row"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="tsub">Submit to Meta for review</button></div></div></div>
 
-<script src="/assets/shell.js?v=25"></script>
+<script src="/assets/shell.js?v=27"></script>
 <script>
 const { $, esc, api, send, toast, ago } = desk;
 const RATE = { MARKETING: 0.07, UTILITY: 0.004, AUTHENTICATION: 0.004 };
@@ -296,15 +310,91 @@ $("#lBox").addEventListener("click", async (e) => {
 /* ---- templates ---- */
 async function loadTpls() {
   try { tpls = await api("/templates"); } catch (e) { tpls = []; $("#tBox").innerHTML = `<div class="empty"><b>Could not load templates</b>${esc(e.message)}</div>`; throw e; }
-  $("#tBox").innerHTML = tpls.length ? `<table class="tbl"><thead><tr><th>Template</th><th>Status</th><th class="hide-m">Type</th><th class="hide-m">Message</th></tr></thead><tbody>${tpls.map((t) => `<tr><td><b>${esc(t.name)}</b><div class="muted small">${esc(t.language)}</div></td><td><span class="chip ${t.status === "APPROVED" ? "dark" : t.status === "REJECTED" ? "hot" : ""}">${esc(t.status.toLowerCase())}</span></td><td class="hide-m">${esc(t.category.toLowerCase())}</td><td class="hide-m small" style="max-width:380px">${esc(t.body)}${t.hasMedia ? (MEDIA_TYPES.includes(t.header) ? ` <span class="muted">(${esc(t.header.toLowerCase())} attached when you send)</span>` : ' <span class="muted">(this header type is not supported here)</span>') : ""}</td></tr>`).join("")}</tbody></table>` : '<div class="empty"><b>No templates yet</b>Create one and Meta will review it.</div>';
+  $("#tBox").innerHTML = tpls.length ? `<table class="tbl"><thead><tr><th>Template</th><th>Status</th><th class="hide-m">Type</th><th class="hide-m">Message</th></tr></thead><tbody>${tpls.map((t) => `<tr><td><b>${esc(t.name)}</b><div class="muted small">${esc(t.language)}</div></td><td><span class="chip ${t.status === "APPROVED" ? "dark" : t.status === "REJECTED" ? "hot" : ""}">${esc(t.status.toLowerCase())}</span></td><td class="hide-m">${esc(t.category.toLowerCase())}</td><td class="hide-m small" style="max-width:380px">${esc(t.body)}${t.hasMedia ? (MEDIA_TYPES.includes(t.header) ? ` <span class="muted">(${esc(t.header.toLowerCase())} attached when you send)</span>` : ' <span class="muted">(this header type is not supported here)</span>') : ""}${(t.buttons || []).length ? ` <span class="muted">· ${t.buttons.length} button${t.buttons.length > 1 ? "s" : ""}</span>` : ""}</td></tr>`).join("")}</tbody></table>` : '<div class="empty"><b>No templates yet</b>Create one and Meta will review it.</div>';
   steps();
 }
 $("#tRef").onclick = () => loadTpls().catch((e) => toast(e.message));
-$("#tNew").onclick = () => { $("#terr").textContent = ""; $("#tn").value = ""; $("#tb").value = ""; $("#tex").innerHTML = ""; show("#tm"); };
-$("#tb").addEventListener("input", () => { const n = new Set([...$("#tb").value.matchAll(/\{\{(\d+)\}\}/g)].map((m) => m[1])).size; if ($("#tex").children.length !== n) $("#tex").innerHTML = Array.from({ length: n }, (_, i) => `<label class="l">Example for {{${i + 1}}}</label><input class="input" data-ex placeholder="${i === 0 ? "Rahim" : "example"}">`).join(""); });
+// ---- template builder ----
+const blankHeader = () => ({ type: "none", text: "", handle: "", name: "", url: "", mime: "" });
+let T = { header: blankHeader(), buttons: [] };
+const TMAX = 3;
+const DOC_MIME = { pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", txt: "text/plain" };
+function resetT() {
+  if (T.header.url) URL.revokeObjectURL(T.header.url);
+  T = { header: blankHeader(), buttons: [] };
+  ["#tn", "#tb", "#tf"].forEach((k) => ($(k).value = ""));
+  $("#th").value = "none"; $("#tex").innerHTML = ""; $("#terr").textContent = ""; $("#tcount").textContent = "0 / 1024";
+  drawHeader(); drawButtons(); drawPreview();
+}
+$("#tNew").onclick = () => { resetT(); show("#tm"); };
+const bodyVars = () => [...new Set([...$("#tb").value.matchAll(/\{\{(\d+)\}\}/g)].map((m) => m[1]))];
+$("#tb").addEventListener("input", () => {
+  const n = bodyVars().length, cur = [...document.querySelectorAll("[data-ex]")].map((i) => i.value);
+  if ($("#tex").children.length !== n * 2) $("#tex").innerHTML = Array.from({ length: n }, (_, i) => `<label class="l">Example for {{${i + 1}}}</label><input class="input" data-ex placeholder="${i === 0 ? "Rahim" : "example"}" value="${esc(cur[i] || "")}">`).join("");
+  $("#tcount").textContent = $("#tb").value.length + " / 1024";
+  drawPreview();
+});
+function drawHeader() {
+  const h = T.header, box = $("#thx");
+  box.hidden = h.type === "none";
+  if (h.type === "text") box.innerHTML = `<input class="input" id="tht" maxlength="60" placeholder="Eid sale starts today" value="${esc(h.text)}" style="margin-top:8px"><div class="muted small" style="margin-top:4px">Up to 60 characters, no variables.</div>`;
+  else if (h.type !== "none") box.innerHTML = `<div class="tfile"><button class="btn ghost sm" id="thf" type="button">${h.handle ? "Change sample" : "Choose a sample " + h.type}</button><span class="muted small">${h.handle ? "✓ " + esc(h.name) : "Meta needs a sample to review. Customers get the real file when you send the campaign."}</span></div><input type="file" id="thfi" hidden accept="${MEDIA_ACCEPT[h.type]}"><div class="muted small" style="margin-top:4px">${h.type === "image" ? "JPG or PNG, up to 5 MB." : h.type === "video" ? "MP4, up to 16 MB." : "PDF, Word, Excel, PowerPoint or text, up to 16 MB."}</div>`;
+}
+$("#th").onchange = () => { if (T.header.url) URL.revokeObjectURL(T.header.url); T.header = { ...blankHeader(), type: $("#th").value }; drawHeader(); drawPreview(); };
+document.addEventListener("click", (e) => { if (e.target.id === "thf") $("#thfi").click(); });
+document.addEventListener("change", async (e) => {
+  if (e.target.id !== "thfi") return;
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const t = T.header.type, ext = (f.name.split(".").pop() || "").toLowerCase(), mime = f.type || DOC_MIME[ext] || "";
+  if (f.size > MEDIA_LIMIT[t] * 1048576) { $("#terr").textContent = `Too large. The limit is ${MEDIA_LIMIT[t]} MB.`; return; }
+  $("#terr").textContent = ""; const btn = $("#thf"); if (btn) { btn.disabled = true; btn.textContent = "Uploading…"; }
+  try {
+    const r = await fetch(`/api/templates/sample?${new URLSearchParams({ type: t, mime, name: f.name })}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f });
+    const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Upload failed.");
+    if (T.header.url) URL.revokeObjectURL(T.header.url);
+    Object.assign(T.header, { handle: j.handle, name: f.name, mime, url: t === "image" || t === "video" ? URL.createObjectURL(f) : "" });
+  } catch (x) { $("#terr").textContent = x.message; }
+  drawHeader(); drawPreview();
+});
+document.addEventListener("input", (e) => {
+  if (e.target.id === "tht") T.header.text = e.target.value;
+  if (e.target.id === "tht" || e.target.id === "tf" || e.target.matches("[data-ex]")) drawPreview();
+});
+function drawButtons() {
+  $("#tbtns").innerHTML = T.buttons.map((b, i) => `<div class="tbtn" data-i="${i}"><select class="select" data-bt><option value="QUICK_REPLY" ${b.type === "QUICK_REPLY" ? "selected" : ""}>Quick reply</option><option value="URL" ${b.type === "URL" ? "selected" : ""}>Visit website</option><option value="PHONE_NUMBER" ${b.type === "PHONE_NUMBER" ? "selected" : ""}>Call phone</option></select><input class="input" data-bx placeholder="Button label" maxlength="25" value="${esc(b.text)}">${b.type === "URL" ? `<input class="input" data-bv placeholder="https://www.arcloops.ai" value="${esc(b.url || "")}">` : b.type === "PHONE_NUMBER" ? `<input class="input" data-bv placeholder="+8801353603304" value="${esc(b.phone || "")}">` : "<span></span>"}<button class="icon" data-brm type="button" aria-label="Remove button">✕</button></div>`).join("");
+  $("#tbadd").hidden = T.buttons.length >= TMAX;
+}
+$("#tbadd").onclick = () => { T.buttons.push({ type: "QUICK_REPLY", text: "", url: "", phone: "" }); drawButtons(); drawPreview(); };
+$("#tbtns").addEventListener("input", (e) => {
+  const r = e.target.closest(".tbtn"); if (!r) return; const b = T.buttons[r.dataset.i];
+  if (e.target.matches("[data-bx]")) b.text = e.target.value;
+  if (e.target.matches("[data-bv]")) { if (b.type === "URL") b.url = e.target.value; else b.phone = e.target.value; }
+  drawPreview();
+});
+$("#tbtns").addEventListener("change", (e) => { const r = e.target.closest(".tbtn"); if (r && e.target.matches("[data-bt]")) { T.buttons[r.dataset.i].type = e.target.value; drawButtons(); drawPreview(); } });
+$("#tbtns").addEventListener("click", (e) => { const r = e.target.closest(".tbtn"); if (r && e.target.closest("[data-brm]")) { T.buttons.splice(Number(r.dataset.i), 1); drawButtons(); drawPreview(); } });
+function drawPreview() {
+  const ex = [...document.querySelectorAll("[data-ex]")].map((i) => i.value), h = T.header;
+  const body = esc($("#tb").value || "Your message appears here.").replace(/\{\{(\d+)\}\}/g, (m, n) => `<b>${esc(ex[n - 1] || m)}</b>`);
+  const head = h.type === "text" ? `<div class="wh">${esc(h.text || "Header")}</div>`
+    : h.type === "image" ? (h.url ? `<img src="${h.url}" alt="">` : `<div class="wph">Image</div>`)
+    : h.type === "video" ? (h.url ? `<video src="${h.url}" muted></video>` : `<div class="wph">Video</div>`)
+    : h.type === "document" ? `<div class="wdoc"><span>${esc((h.name.split(".").pop() || "DOC").slice(0, 4).toUpperCase())}</span>${esc(h.name || "Document")}</div>` : "";
+  const foot = $("#tf").value ? `<div class="wf">${esc($("#tf").value)}</div>` : "";
+  const btns = T.buttons.map((b) => `<div class="wb">${b.type === "URL" ? "↗ " : b.type === "PHONE_NUMBER" ? "✆ " : "↩ "}${esc(b.text || "Button")}</div>`).join("");
+  $("#tpv").innerHTML = `<div class="wbub">${head}<div class="wbd">${body}</div>${foot}<div class="wt">10:30</div></div>${btns}`;
+}
+$("#tf").addEventListener("input", drawPreview);
 $("#tsub").onclick = async () => {
   $("#terr").textContent = "";
-  try { await send("POST", "/templates", { name: $("#tn").value, category: $("#tc").value, language: $("#tl").value, body: $("#tb").value, examples: [...document.querySelectorAll("[data-ex]")].map((i) => i.value) }); hide("#tm"); toast("Submitted. Meta will review it; refresh in a few minutes."); await loadTpls(); } catch (x) { $("#terr").textContent = x.message; }
+  const h = T.header, header = h.type === "text" ? { type: "text", text: h.text } : h.type === "none" ? { type: "none" } : { type: h.type, handle: h.handle };
+  const buttons = T.buttons.map((b) => ({ type: b.type, text: b.text, url: b.url, phone: b.phone }));
+  $("#tsub").disabled = true;
+  try {
+    await send("POST", "/templates", { name: $("#tn").value, category: $("#tc").value, language: $("#tl").value, header, body: $("#tb").value, examples: [...document.querySelectorAll("[data-ex]")].map((i) => i.value), footer: $("#tf").value, buttons });
+    hide("#tm"); toast("Submitted. Meta will review it; refresh in a few minutes."); await loadTpls();
+  } catch (x) { $("#terr").textContent = x.message; }
+  $("#tsub").disabled = false;
 };
 
 (async () => {

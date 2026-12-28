@@ -2,7 +2,7 @@ import express from "express";
 import crypto from "node:crypto";
 import { config } from "./config.js";
 import * as db from "./db.js";
-import { sendTemplate, sendMedia, graphGet, graphPost, sendText, markAsRead, uploadMedia, downloadMedia, type Media } from "./whatsapp.js";
+import { sendTemplate, sendMedia, uploadTemplateSample, graphGet, graphPost, sendText, markAsRead, uploadMedia, downloadMedia, type Media } from "./whatsapp.js";
 import { storageConfigured, putFile, getFile, signedUrl, storageCheck } from "./storage.js";
 import { startCampaignWorker, paramValues, render, type Param } from "./campaigns.js";
 import { aiReply, aiSettings } from "./ai.js";
@@ -287,6 +287,16 @@ app.post("/api/lists/import", adminOnly, async (req, res) => {
   const out = await db.importContacts([...seen].map(([wa, name]) => ({ wa, name })), listName, whoOf(req).name, `Bulk upload "${listName}" confirmed by ${whoOf(req).name}`);
   res.json({ ...out, invalid, duplicates, badSamples });
 });
+app.post("/api/lists/add", adminOnly, async (req, res) => {
+  const b = req.body ?? {};
+  const ids: string[] = Array.isArray(b.wa_ids) ? b.wa_ids.map((x: unknown) => String(x).replace(/\D/g, "")).filter(Boolean) : [];
+  if (!ids.length) return res.status(400).json({ error: "Choose at least one contact." });
+  if (ids.length > 5000) return res.status(400).json({ error: "Add at most 5,000 people at a time." });
+  const listId = Number(b.listId) || undefined, name = String(b.name ?? "").trim().slice(0, 80);
+  if (!listId && !name) return res.status(400).json({ error: "Pick a list or give a new list a name." });
+  try { res.json(await db.addToList({ listId, name }, ids, whoOf(req).name, b.consent === true)); }
+  catch (e: any) { res.status(400).json({ error: e.message }); }
+});
 app.get("/api/lists", adminOnly, async (_req, res) => res.json(await db.listLists()));
 app.delete("/api/lists/:id", adminOnly, async (req, res) => { await db.deleteList(Number(req.params.id)); res.json({ ok: true }); });
 
@@ -299,26 +309,82 @@ app.get("/api/templates", adminOnly, async (_req, res) => {
       body: t.components?.find((c: any) => c.type === "BODY")?.text ?? "",
       hasMedia: !!t.components?.some((c: any) => c.type === "HEADER" && c.format && c.format !== "TEXT"),
       header: t.components?.find((c: any) => c.type === "HEADER")?.format ?? null,
+      footer: t.components?.find((c: any) => c.type === "FOOTER")?.text ?? "",
+      buttons: (t.components?.find((c: any) => c.type === "BUTTONS")?.buttons ?? []).map((x: any) => ({ type: x.type, text: x.text })),
       hasButtonsWithVars: !!t.components?.some((c: any) => c.type === "BUTTONS" && JSON.stringify(c).includes("{{")),
     })));
   } catch (e: any) { res.status(502).json({ error: e.message }); }
+});
+// Sample file for a template header (image, video or document). Meta reviews it; customers never get this copy.
+app.post("/api/templates/sample", adminOnly, express.raw({ type: () => true, limit: "17mb" }), async (req, res) => {
+  const type = String(req.query.type ?? ""), mime = String(req.query.mime ?? ""), name = String(req.query.name ?? "sample").replace(/[^\w.\- ]/g, "_").slice(0, 100) || "sample";
+  const rule = MEDIA_RULES[type], buf = req.body as Buffer;
+  if (!rule) return res.status(400).json({ error: "Choose image, video or document." });
+  if (!rule.mimes.includes(mime)) return res.status(400).json({ error: type === "image" ? "Images must be JPG or PNG." : type === "video" ? "Videos must be MP4." : "That document type is not supported. Use PDF, Word, Excel, PowerPoint or text." });
+  if (!Buffer.isBuffer(buf) || !buf.length) return res.status(400).json({ error: "The file is empty." });
+  if (buf.length > rule.max) return res.status(400).json({ error: `Too large. The limit for this type is ${Math.round(rule.max / 1048576)} MB.` });
+  if (!config.token) return res.status(409).json({ error: "WhatsApp is not connected." });
+  try { res.json({ handle: await uploadTemplateSample(buf, mime, name), name }); }
+  catch (e: any) { res.status(502).json({ error: e.message }); }
 });
 app.post("/api/templates", adminOnly, async (req, res) => {
   const b = req.body ?? {};
   const name = String(b.name ?? "").trim().toLowerCase(), body = String(b.body ?? "").trim();
   const category = b.category === "UTILITY" ? "UTILITY" : "MARKETING";
-  const language = ["en_US", "en", "bn"].includes(b.language) ? b.language : "en_US";
+  const language = ["en_US", "en", "en_GB", "bn", "ar", "hi", "ur"].includes(b.language) ? b.language : "en_US";
   if (!/^[a-z0-9_]{3,60}$/.test(name)) return res.status(400).json({ error: "Name: 3 to 60 lowercase letters, numbers or underscores." });
   if (body.length < 5 || body.length > 1024) return res.status(400).json({ error: "The message must be 5 to 1,024 characters." });
   const vars = [...body.matchAll(/\{\{(\d+)\}\}/g)].map((m) => Number(m[1]));
   if (vars.some((n, i) => n !== i + 1)) return res.status(400).json({ error: "Number the variables in order: {{1}}, {{2}}, …" });
   const examples: string[] = Array.isArray(b.examples) ? b.examples.map((x: unknown) => String(x ?? "").trim()) : [];
   if (vars.length && (examples.length < vars.length || examples.slice(0, vars.length).some((x) => !x))) return res.status(400).json({ error: "Give an example value for each variable. Meta needs them to review the template." });
+  const components: any[] = [];
+  // header: none, fixed text, or an image / video / document
+  const h = b.header ?? {}, ht = String(h.type ?? "none");
+  if (ht === "text") {
+    const t = String(h.text ?? "").trim();
+    if (!t || t.length > 60) return res.status(400).json({ error: "The header text must be 1 to 60 characters." });
+    if (/\{\{/.test(t)) return res.status(400).json({ error: "The header text can't have variables here. Put them in the message." });
+    components.push({ type: "HEADER", format: "TEXT", text: t });
+  } else if (["image", "video", "document"].includes(ht)) {
+    const handle = String(h.handle ?? "");
+    if (!handle) return res.status(400).json({ error: `Add a sample ${ht} for the header. Meta needs it to review the template.` });
+    components.push({ type: "HEADER", format: ht.toUpperCase(), example: { header_handle: [handle] } });
+  } else if (ht !== "none") return res.status(400).json({ error: "Unknown header type." });
+  const comp: any = { type: "BODY", text: body };
+  if (vars.length) comp.example = { body_text: [examples.slice(0, vars.length)] };
+  components.push(comp);
+  const footer = String(b.footer ?? "").trim();
+  if (footer) {
+    if (footer.length > 60) return res.status(400).json({ error: "The footer can be at most 60 characters." });
+    if (/\{\{/.test(footer)) return res.status(400).json({ error: "The footer can't have variables." });
+    components.push({ type: "FOOTER", text: footer });
+  }
+  // buttons: quick replies first (Meta wants them grouped), then links and phone numbers
+  const rawBtns: any[] = Array.isArray(b.buttons) ? b.buttons : [];
+  if (rawBtns.length > 3) return res.status(400).json({ error: "Use at most 3 buttons." });
+  const btns: any[] = [];
+  for (const x of rawBtns) {
+    const text = String(x?.text ?? "").trim(), type = String(x?.type ?? "");
+    if (!text || text.length > 25) return res.status(400).json({ error: "Each button needs a label of 1 to 25 characters." });
+    if (type === "QUICK_REPLY") btns.push({ type, text });
+    else if (type === "URL") {
+      const url = String(x?.url ?? "").trim();
+      if (!/^https:\/\/[^\s{}]+\.[^\s{}]+/.test(url) || url.length > 2000) return res.status(400).json({ error: "A website button needs a full address starting with https://" });
+      btns.push({ type, text, url });
+    } else if (type === "PHONE_NUMBER") {
+      const phone = String(x?.phone ?? "").replace(/[\s\-()]/g, "");
+      if (!/^\+\d{8,15}$/.test(phone)) return res.status(400).json({ error: "A call button needs a phone number with the country code, like +8801712345678." });
+      btns.push({ type, text, phone_number: phone });
+    } else return res.status(400).json({ error: "Unknown button type." });
+  }
+  if (btns.filter((x) => x.type === "URL").length > 2) return res.status(400).json({ error: "Use at most 2 website buttons." });
+  if (btns.filter((x) => x.type === "PHONE_NUMBER").length > 1) return res.status(400).json({ error: "Use at most 1 call button." });
+  btns.sort((a, c) => (a.type === "QUICK_REPLY" ? 0 : 1) - (c.type === "QUICK_REPLY" ? 0 : 1));
+  if (btns.length) components.push({ type: "BUTTONS", buttons: btns });
   if (!config.token || !config.wabaId) return res.status(409).json({ error: "Set WHATSAPP_BUSINESS_ACCOUNT_ID on the server first." });
   try {
-    const comp: any = { type: "BODY", text: body };
-    if (vars.length) comp.example = { body_text: [examples.slice(0, vars.length)] };
-    const r = await graphPost(`${config.wabaId}/message_templates`, { name, language, category, components: [comp] });
+    const r = await graphPost(`${config.wabaId}/message_templates`, { name, language, category, components });
     res.json({ ok: true, id: r.id, status: r.status });
   } catch (e: any) { res.status(422).json({ error: e.message }); }
 });

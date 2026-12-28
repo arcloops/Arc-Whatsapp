@@ -13,6 +13,7 @@ export const config = {
   mailFrom: env("MAIL_FROM"),
   verifyToken: env("WHATSAPP_VERIFY_TOKEN"),
   appSecret: env("META_APP_SECRET"),
+  appId: env("META_APP_ID"),
   graphVersion: env("GRAPH_VERSION", "v21.0"),
   graphBase: env("GRAPH_BASE_URL", "https://graph.facebook.com").replace(/\/+$/, ""),
   adminUser: env("ADMIN_USER", "admin"),
