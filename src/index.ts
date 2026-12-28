@@ -2,7 +2,7 @@ import express from "express";
 import crypto from "node:crypto";
 import { config } from "./config.js";
 import * as db from "./db.js";
-import { sendTemplate, graphGet, graphPost, sendText, markAsRead, uploadMedia, downloadMedia, type Media } from "./whatsapp.js";
+import { sendTemplate, sendMedia, graphGet, graphPost, sendText, markAsRead, uploadMedia, downloadMedia, type Media } from "./whatsapp.js";
 import { storageConfigured, putFile, getFile, signedUrl, storageCheck } from "./storage.js";
 import { startCampaignWorker, paramValues, render, type Param } from "./campaigns.js";
 import { aiReply, aiSettings } from "./ai.js";
@@ -103,6 +103,7 @@ async function storeWebhook(body: any): Promise<string[]> {
         if (!fresh) continue; // Meta retried a message we already have
         markAsRead(m.id);
         if (FILE_KINDS.includes(kind)) void saveInboundFile(m, kind); // runs after we answer Meta
+        if (FILE_KINDS.includes(kind) && kind !== "sticker" && (await aiSettings()).mode !== "off") await db.updateLead(m.from, { needs_human: 1 }); // the AI only reads text, so a person should look
         if (kind === "text" && /^\s*(stop|stop all|unsubscribe|opt[- ]?out)\s*[.!]?\s*$/i.test(text)) {
           await db.setOptIn(m.from, -1, "Customer replied STOP"); // never message them again in campaigns
           continue;
@@ -590,6 +591,39 @@ app.post("/api/contacts/:wa/send", async (req, res) => {
   } catch (e: any) {
     res.status(502).json({ error: e.message });
   }
+});
+
+// Files the team sends inside a chat. Same 24-hour rule as text. Types and sizes follow what WhatsApp accepts.
+const CHAT_FILES: { type: "image" | "video" | "audio" | "document"; mimes: string[]; max: number }[] = [
+  { type: "image", mimes: ["image/jpeg", "image/png"], max: 5 * 1024 * 1024 },
+  { type: "video", mimes: ["video/mp4", "video/3gpp"], max: 16 * 1024 * 1024 },
+  { type: "audio", mimes: ["audio/aac", "audio/mp4", "audio/mpeg", "audio/amr", "audio/ogg"], max: 16 * 1024 * 1024 },
+  { type: "document", mimes: [...MEDIA_RULES.document.mimes], max: 16 * 1024 * 1024 },
+];
+app.post("/api/contacts/:wa/send-file", express.raw({ type: () => true, limit: "17mb" }), async (req, res) => {
+  const mime = String(req.query.mime ?? "").split(";")[0].trim().toLowerCase();
+  const name = String(req.query.name ?? "file").replace(/[^\w.\- ]/g, "_").slice(0, 100) || "file";
+  const buf = req.body as Buffer;
+  const rule = CHAT_FILES.find((r) => r.mimes.includes(mime));
+  const caption = rule?.type === "audio" ? "" : String(req.query.caption ?? "").trim().slice(0, 1000); // audio has no caption in WhatsApp
+  if (!rule) return res.status(400).json({ error: mime.startsWith("image/") ? "Images must be JPG or PNG." : mime.startsWith("video/") ? "Videos must be MP4." : mime.startsWith("audio/") ? "Audio must be MP3, M4A/AAC, OGG or AMR." : "That file type is not supported. Use PDF, Word, Excel, PowerPoint or text." });
+  if (!Buffer.isBuffer(buf) || !buf.length) return res.status(400).json({ error: "The file is empty." });
+  if (buf.length > rule.max) return res.status(400).json({ error: `Too large. The limit for ${rule.type === "document" ? "documents" : rule.type + "s"} is ${Math.round(rule.max / 1048576)} MB.` });
+  if (!config.token || !config.phoneNumberId) return res.status(409).json({ error: "WhatsApp is not connected." });
+  const c = await db.getContact(req.params.wa);
+  if (c && Date.now() - c.last_inbound_at > 24 * 3600 * 1000) return res.status(409).json({ error: "More than 24h since the customer last wrote. WhatsApp only allows an approved template now." });
+  try {
+    const mediaId = await uploadMedia(buf, mime, name);
+    const id = await sendMedia(req.params.wa, rule.type, mediaId, caption || undefined, name);
+    await db.saveOutbound({ id, wa_id: req.params.wa, body: caption || `[${rule.type}: ${name}]`, by: "agent", at: Date.now() });
+    if (storageConfigured()) {
+      const key = `out/${req.params.wa.replace(/\W/g, "")}/${id.replace(/[^\w.-]/g, "_")}`;
+      try { await putFile(key, buf, mime); await db.setMessageMedia(id, key, mime, name); } catch (e: any) { console.error("could not keep sent file", e.message); }
+    }
+    await db.setAiPaused(req.params.wa, true);
+    await db.updateLead(req.params.wa, { needs_human: 0, ai_draft: null, conv_status: "open" });
+    res.json({ ok: true, id });
+  } catch (e: any) { res.status(502).json({ error: e.message }); }
 });
 
 // Public: sign-in page and its fonts/logo. Everything else needs a session.

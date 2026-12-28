@@ -69,7 +69,7 @@
     let t = String(body ?? ""), tag = "", m;
     if ((m = t.match(/^\[(Campaign(?: test)?): ([^\]]*)\]\s*/))) { tag = m[1] + " · " + m[2]; t = t.slice(m[0].length); }
     else if ((m = t.match(/^\[template: ([^\]]*)\]$/))) { tag = "Template · " + m[1]; t = ""; }
-    if ((m = t.match(/^\[(image|video|document): ([^\]]*)\]\s*/))) { tag += (tag ? " · " : "") + m[1] + " " + m[2]; t = t.slice(m[0].length); }
+    if ((m = t.match(/^\[(image|video|document|audio|sticker)(?:: ([^\]]*))?\]\s*/))) { const L = { image: "Photo", video: "Video", document: "Document", audio: "Voice or audio", sticker: "Sticker" }[m[1]]; tag += (tag ? " · " : "") + L + (m[2] ? " · " + m[2] : ""); t = t.slice(m[0].length); }
     return { tag, text: t };
   };
   const failWhy = (err) => {

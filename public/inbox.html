@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inbox · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=24"></head>
+<title>Inbox · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=25"></head>
 <body data-page="inbox" data-title="Inbox">
 <main class="main" id="main" style="overflow:hidden">
   <div class="inbox" id="inbox">
@@ -16,7 +16,7 @@
     <aside class="dpanel" id="dpanel" aria-label="Details"></aside>
   </div>
 </main>
-<script src="/assets/shell.js?v=24"></script>
+<script src="/assets/shell.js?v=25"></script>
 <script>
 const { $, esc, api, send, toast, clock, initials, title, boot } = desk;
 let me, contacts = [], team = [], cur = null, msgs = [], tab = "all", mode = "reply", details = false, sig = "", lsig = "";
@@ -25,13 +25,14 @@ const byId = (id) => contacts.find((c) => c.wa_id === id);
 
 function fileHtml(x) {
   if (!x.media_key) return "";
-  const u = "/api/media/" + encodeURIComponent(x.id), m = x.media_mime || "";
-  if (m.startsWith("image/")) return `<a href="${u}" target="_blank" rel="noopener"><img class="mimg" src="${u}" loading="lazy" alt="${esc(x.media_name || "Image from customer")}"></a>`;
+  const u = "/api/media/" + encodeURIComponent(x.id), m = x.media_mime || "", n = x.media_name || "file";
+  if (m.startsWith("image/")) return `<a class="lbx" href="${u}" target="_blank" rel="noopener"><img class="mimg" src="${u}" loading="lazy" alt="${esc(n)}"></a>`;
   if (m.startsWith("audio/")) return `<audio class="maud" controls preload="none" src="${u}"></audio>`;
   if (m.startsWith("video/")) return `<video class="mvid" controls preload="metadata" src="${u}"></video>`;
-  return `<a class="link" href="${u}" target="_blank" rel="noopener">Open ${esc(x.media_name || "file")}</a><br>`;
+  return `<a class="fcard" href="${u}" target="_blank" rel="noopener"><span class="fi">${esc((n.split(".").pop() || "file").slice(0, 4).toUpperCase())}</span><span class="fn">${esc(n)}</span><span class="fo">Open</span></a>`;
 }
-const bodyHtml = (x) => (x.media_key && /^\[(image|audio|video|document|sticker)(: [^\]]*)?\]$/.test(x.body) ? "" : esc(x.body));
+const tagOnly = (x) => x.media_key && /^\[(image|audio|video|document|sticker)(: [^\]]*)?\]$/.test(x.body);
+const bodyHtml = (x) => (tagOnly(x) ? "" : esc(x.body));
 const tagHtml = (b) => { const k = desk.clean(b); return (k.tag ? `<span class="tag">${esc(k.tag)}</span>` : "") + esc(k.text); };
 const previewText = (b) => { const k = desk.clean(b); return k.text || k.tag; };
 function chipsFor(c) {
@@ -83,7 +84,7 @@ function windowInfo(c) {
 }
 
 function openThread(id) {
-  cur = id; sig = ""; mode = "reply"; lsig = ""; const c = byId(id);
+  cur = id; sig = ""; mode = "reply"; lsig = ""; staged = null; const c = byId(id);
   $("#inbox").classList.add("open");
   $("#thread").innerHTML = `
     <div class="thead">
@@ -102,9 +103,10 @@ function openThread(id) {
     <div class="composer" id="comp">
       <div class="ctabs"><button data-m="reply" class="on">Reply</button><button data-m="note">Private note</button></div>
       <div id="sug"></div>
+      <div id="att" class="att" hidden></div>
       <textarea class="input" id="txt" rows="2" placeholder="Write a reply…" aria-label="Message"></textarea>
       <div class="err" id="cerr" role="alert" style="margin:0;min-height:0"></div>
-      <div class="row"><button class="btn ghost sm" id="suggest">✦ Suggest a reply</button><button class="btn" id="go">Send</button></div>
+      <div class="row"><div class="tools2"><button class="icon" id="clip" type="button" title="Attach a photo, video, document or audio" aria-label="Attach a file"><svg viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l8.9-8.9a3.7 3.7 0 115.2 5.2l-8.9 8.9a1.8 1.8 0 01-2.6-2.6l8.2-8.2"/></svg></button><button class="icon" id="mic" type="button" title="Record a voice note" aria-label="Record a voice note" hidden><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button><input type="file" id="fin" hidden accept="image/*,video/mp4,video/3gpp,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"><button class="btn ghost sm" id="suggest">✦ Suggest a reply</button></div><button class="btn" id="go">Send</button></div>
     </div>`;
   paintHead(); paintDetails(); loadMsgs(true);
 }
@@ -126,6 +128,8 @@ function paintHead() {
   else s.innerHTML = "";
   $("#suggest").hidden = mode !== "reply" || !me.status.ai.key;
   $("#comp").classList.toggle("noteMode", mode === "note");
+  $("#clip").hidden = mode !== "reply"; $("#clip").disabled = !w.open; $("#mic").hidden = mode !== "reply" || !recMime || !w.open;
+  if (mode !== "reply" && staged) clearStage();
   document.querySelectorAll(".ctabs button").forEach((b) => b.classList.toggle("on", b.dataset.m === mode));
   $("#go").textContent = mode === "note" ? "Save note" : "Send";
 }
@@ -153,7 +157,7 @@ async function loadMsgs(scroll) {
     if (x.direction === "note") html += `<div class="note"><div class="who">Private note · ${x.by === "ai" ? "AI" : esc(x.by)} · ${t}</div><div class="bub">${esc(x.body)}</div></div>`;
     else if (x.direction === "in") html += `<div class="m in"><div class="who">${esc(title(byId(id) || { wa_id: id }))} · ${t}</div><div class="bub">${fileHtml(x)}${bodyHtml(x)}</div></div>`;
     else { const st = ({ sent: "Sent", delivered: "Delivered", read: "Read", failed: "Not delivered" })[x.status] || "";
-      html += `<div class="m out ${x.by === "ai" ? "ai" : ""}"><div class="who">${x.by === "ai" ? "AI assistant" : "Team"} · ${t}</div><div class="bub">${tagHtml(x.body)}</div><div class="st ${x.status}">${x.status === "read" ? "✓✓ " : x.status === "delivered" ? "✓✓ " : x.status === "sent" ? "✓ " : ""}${st}</div>${x.error ? `<div class="why" title="${esc(desk.failWhy(x.error).full)}">${esc(desk.failWhy(x.error).text)}</div>` : ""}</div>`; }
+      html += `<div class="m out ${x.by === "ai" ? "ai" : ""}"><div class="who">${x.by === "ai" ? "AI assistant" : "Team"} · ${t}</div><div class="bub">${fileHtml(x)}${tagOnly(x) ? "" : tagHtml(x.body)}</div><div class="st ${x.status}">${x.status === "read" ? "✓✓ " : x.status === "delivered" ? "✓✓ " : x.status === "sent" ? "✓ " : ""}${st}</div>${x.error ? `<div class="why" title="${esc(desk.failWhy(x.error).full)}">${esc(desk.failWhy(x.error).text)}</div>` : ""}</div>`; }
   }
   box.innerHTML = html || '<div class="empty">No messages yet.</div>';
   if (scroll || near) box.scrollTop = box.scrollHeight;
@@ -190,14 +194,102 @@ document.addEventListener("keydown", (e) => {
   if (e.target.classList?.contains("crow") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.target.click(); }
 });
 $("#q").addEventListener("input", () => { lsig = ""; renderList(); });
+// ---- sending files ----
+const LIMITS = { image: 5, video: 16, audio: 16, document: 16 };
+const OKMIME = { image: ["image/jpeg", "image/png"], video: ["video/mp4", "video/3gpp"], audio: ["audio/aac", "audio/mp4", "audio/mpeg", "audio/amr", "audio/ogg"] };
+const DOCEXT = { pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", txt: "text/plain" };
+const kindOf = (mime) => mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : mime.startsWith("audio/") ? "audio" : "document";
+let staged = null, rec = null;
+const fmtSize = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+// Turns WebP, GIF, HEIC and oversized photos into a JPEG WhatsApp accepts.
+async function fitImage(file) {
+  const ok = OKMIME.image.includes(file.type) && file.size <= LIMITS.image * 1048576 - 4096;
+  if (ok) return file;
+  const bmp = await createImageBitmap(file).catch(() => null);
+  if (!bmp) throw new Error("This image format can't be opened here. Use JPG or PNG.");
+  let w = bmp.width, h = bmp.height, scale = Math.min(1, 2048 / Math.max(w, h));
+  for (let q = 0.88; q >= 0.5; q -= 0.14) {
+    const cv = document.createElement("canvas"); cv.width = Math.round(w * scale); cv.height = Math.round(h * scale);
+    const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(bmp, 0, 0, cv.width, cv.height);
+    const blob = await new Promise((r) => cv.toBlob(r, "image/jpeg", q));
+    if (blob && blob.size <= LIMITS.image * 1048576 - 4096) return new File([blob], (file.name || "photo").replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
+    scale *= 0.8;
+  }
+  throw new Error("That image is too large even after shrinking. Try a smaller one.");
+}
+async function stage(file) {
+  $("#cerr").textContent = "";
+  const c = byId(cur); if (!c || windowInfo(c).open === false) { $("#cerr").textContent = "The reply window is closed. Files can only go to someone who wrote in the last 24 hours."; return; }
+  try {
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    let mime = (file.type || DOCEXT[ext] || "").split(";")[0].toLowerCase();
+    if (!mime) throw new Error("Unknown file type.");
+    if (mime === "audio/x-m4a" || mime === "audio/m4a") mime = "audio/mp4";
+    if (mime === "audio/mp3") mime = "audio/mpeg";
+    if (mime.startsWith("image/")) { file = await fitImage(file); mime = file.type; }
+    else if (mime.startsWith("video/")) { if (!OKMIME.video.includes(mime)) throw new Error("Videos must be MP4."); }
+    else if (mime.startsWith("audio/")) { if (!OKMIME.audio.includes(mime)) throw new Error("Audio must be MP3, M4A/AAC, OGG or AMR."); }
+    else if (!Object.values(DOCEXT).includes(mime)) throw new Error("That file type is not supported. Use PDF, Word, Excel, PowerPoint or text.");
+    const kind = kindOf(mime);
+    if (file.size > LIMITS[kind] * 1048576) throw new Error(`Too large. The limit for ${kind === "document" ? "documents" : kind + "s"} is ${LIMITS[kind]} MB.`);
+    clearStage(); staged = { file, mime, kind, name: file.name || "file", url: kind === "image" || kind === "video" ? URL.createObjectURL(file) : "" };
+    paintStage(); $("#txt").focus();
+  } catch (e) { $("#cerr").textContent = e.message; }
+}
+function clearStage() { if (staged?.url) URL.revokeObjectURL(staged.url); staged = null; const a = $("#att"); if (a) { a.hidden = true; a.innerHTML = ""; } const t = $("#txt"); if (t && mode === "reply") t.placeholder = "Write a reply…"; }
+function paintStage() {
+  const a = $("#att"); if (!staged) return clearStage();
+  const th = staged.kind === "image" ? `<img src="${staged.url}" alt="">` : staged.kind === "video" ? `<video src="${staged.url}" muted></video>` : `<span class="fi">${esc(staged.kind === "audio" ? "AUDIO" : (staged.name.split(".").pop() || "FILE").slice(0, 4).toUpperCase())}</span>`;
+  a.innerHTML = `${th}<div class="ai"><b>${esc(staged.name)}</b><span>${staged.kind} · ${fmtSize(staged.file.size)}${staged.kind === "audio" ? " · no caption" : ""}</span></div><button class="icon" id="unstage" type="button" aria-label="Remove file">✕</button>`;
+  a.hidden = false; $("#txt").placeholder = staged.kind === "audio" ? "Audio is sent without text" : "Add a caption (optional)";
+}
+function sendStaged() {
+  const caption = staged.kind === "audio" ? "" : $("#txt").value.trim();
+  const q = new URLSearchParams({ mime: staged.mime, name: staged.name, caption });
+  return fetch(`/api/contacts/${encodeURIComponent(cur)}/send-file?${q}`, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: staged.file })
+    .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || "Could not send the file."); return j; });
+}
 async function submit() {
-  const box = $("#txt"), text = box.value.trim(); if (!text || box.disabled) return;
+  const box = $("#txt"), text = box.value.trim();
+  if (box.disabled || (!text && !staged)) return;
   $("#cerr").textContent = ""; $("#go").disabled = true;
   try {
-    await send("POST", `/contacts/${encodeURIComponent(cur)}/${mode === "note" ? "note" : "send"}`, { text });
+    if (staged && mode === "reply") { $("#go").textContent = "Sending…"; await sendStaged(); clearStage(); }
+    else await send("POST", `/contacts/${encodeURIComponent(cur)}/${mode === "note" ? "note" : "send"}`, { text });
     box.value = ""; sig = ""; await refresh(); const m = $("#msgs"); m.scrollTop = m.scrollHeight;
   } catch (e) { $("#cerr").textContent = e.message; }
   paintHead();
+}
+// attach button, file picker, drag and drop, paste
+document.addEventListener("click", (e) => {
+  if (e.target.closest("#clip")) { $("#fin").click(); return; }
+  if (e.target.closest("#unstage")) { clearStage(); return; }
+  if (e.target.closest("#mic")) { toggleRec(); return; }
+  const lb = e.target.closest("a.lbx"); if (lb && !e.metaKey && !e.ctrlKey) { e.preventDefault(); openLightbox(lb.href); return; }
+  if (e.target.closest(".lightbox")) closeLightbox();
+});
+document.addEventListener("change", (e) => { if (e.target.id === "fin") { const f = e.target.files[0]; e.target.value = ""; if (f) stage(f); } });
+document.addEventListener("paste", (e) => { if (e.target.id !== "txt" || mode !== "reply") return; const f = [...(e.clipboardData?.files || [])][0]; if (f) { e.preventDefault(); stage(f); } });
+let dragN = 0;
+document.addEventListener("dragenter", (e) => { if (!cur || mode !== "reply" || ![...(e.dataTransfer?.types || [])].includes("Files")) return; e.preventDefault(); dragN++; document.querySelector(".thread")?.classList.add("drop-on"); });
+document.addEventListener("dragover", (e) => { if (cur && [...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault(); });
+document.addEventListener("dragleave", () => { if (--dragN <= 0) { dragN = 0; document.querySelector(".thread")?.classList.remove("drop-on"); } });
+document.addEventListener("drop", (e) => { dragN = 0; document.querySelector(".thread")?.classList.remove("drop-on"); const f = e.dataTransfer?.files?.[0]; if (!f || !cur) return; e.preventDefault(); if (mode === "reply") stage(f); });
+// full-size image view
+function openLightbox(src) { closeLightbox(); const d = document.createElement("div"); d.className = "lightbox"; d.innerHTML = `<img src="${src}" alt=""><a class="lbd" href="${src}" target="_blank" rel="noopener">Open original</a><button aria-label="Close">✕</button>`; document.body.appendChild(d); }
+function closeLightbox() { document.querySelector(".lightbox")?.remove(); }
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeLightbox(); });
+// voice notes: only where the browser can record a format WhatsApp accepts (Safari, Firefox)
+const recMime = window.MediaRecorder ? ["audio/ogg;codecs=opus", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported(m)) : null;
+async function toggleRec() {
+  if (rec) { rec.stop(); return; }
+  try {
+    const st = await navigator.mediaDevices.getUserMedia({ audio: true }), chunks = [];
+    rec = new MediaRecorder(st, { mimeType: recMime });
+    rec.ondataavailable = (e) => chunks.push(e.data);
+    rec.onstop = () => { st.getTracks().forEach((t) => t.stop()); const base = recMime.split(";")[0]; const blob = new Blob(chunks, { type: base }); rec = null; $("#mic")?.classList.remove("rec"); if (blob.size) stage(new File([blob], "voice-note." + (base === "audio/ogg" ? "ogg" : "m4a"), { type: base })); };
+    rec.start(); $("#mic").classList.add("rec");
+  } catch { $("#cerr").textContent = "Could not use the microphone. Allow access and try again."; rec = null; }
 }
 (async () => {
   try {

@@ -75,3 +75,18 @@ export async function downloadMedia(mediaId: string, maxBytes = 25 * 1024 * 1024
   if (buf.length > maxBytes) throw new Error("File is larger than the limit");
   return { buf, mime: String(meta.mime_type ?? res.headers.get("content-type") ?? "application/octet-stream") };
 }
+
+// Sends a file inside the 24-hour reply window. The file is uploaded first (uploadMedia), then sent by its media id.
+export async function sendMedia(to: string, type: "image" | "video" | "audio" | "document", mediaId: string, caption?: string, filename?: string): Promise<string> {
+  const obj: Record<string, unknown> = { id: mediaId };
+  if (caption && type !== "audio") obj.caption = caption;
+  if (type === "document" && filename) obj.filename = filename;
+  const res = await fetch(`${base()}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", to, type, [type]: obj }),
+  });
+  const json: any = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json?.error?.error_user_msg ?? json?.error?.message ?? `WhatsApp send failed (${res.status})`);
+  return json.messages[0].id as string;
+}
