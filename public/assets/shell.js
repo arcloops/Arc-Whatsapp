@@ -42,7 +42,7 @@
       `<div class="grow"></div><button class="ni tog" id="railTog" aria-label="Collapse sidebar" title="Collapse or expand the sidebar"><svg viewBox="0 0 24 24" aria-hidden="true">${CHEV}</svg><span class="lb">Collapse</span></button>` +
       `<button class="me-btn" id="meBtn" aria-label="Account" title="Account"><span class="av">?</span><span class="mt"><b id="meNameR"></b><i id="meRoleR"></i></span></button>`;
         const top = document.createElement("header"); top.className = "top";
-    top.innerHTML = `<a href="/" aria-label="Arcloops home"><img class="logo" src="/assets/logo/arcloops-logo-01-full-color.svg" alt="Arcloops"></a><h1>${esc(heading)}</h1><a class="pill adm hide-m" id="aiPill" href="/ai"><i></i><span id="aiTxt">AI</span></a><a class="pill hide-m" id="conn" href="/settings"><i></i><span id="connTxt">Checking…</span></a>`;
+    top.innerHTML = `<a href="/" aria-label="Home" class="mk"><img class="logo" src="/assets/logo/arcloops-loop-color.svg" alt=""></a><h1>${esc(heading)}</h1><a class="pill adm hide-m" id="aiPill" href="/ai"><i></i><span id="aiTxt">AI</span></a><a class="pill hide-m" id="conn" href="/settings"><i></i><span id="connTxt">Checking…</span></a>`;
     shell.append(top, rail, main); document.body.prepend(shell);
     const menu = document.createElement("div"); menu.className = "me-menu"; menu.hidden = true; menu.innerHTML = `<div class="mlinks">${NAV.filter((n) => n[4]).map((n) => `<a class="${n[3] ? "adm" : ""}" href="${n[0]}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n[2]]}</svg>${n[1]}</a>`).join("")}</div><div class="who"><b id="meName"></b><span id="meRole"></span></div><button id="out">Sign out</button>`;
     document.body.append(menu);

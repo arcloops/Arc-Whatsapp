@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in · Arcloops WhatsApp Desk</title>
-<link rel="stylesheet" href="/assets/desk.css?v=22">
+<link rel="stylesheet" href="/assets/desk.css?v=24">
 <style>
   body { background: var(--white); }
   .wrap { min-height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .left { display: flex; flex-direction: column; padding: 40px 56px; min-height: 100vh; }
-  .left img.logo { width: 150px; height: auto; display: block; }
+  .left img.logo { width: 56px; height: auto; display: block; }
+  .brandrow { display: flex; align-items: center; gap: 12px; font-size: 18px; color: var(--wa-ink); }
   .center { margin: auto 0; width: 100%; max-width: 380px; padding: 48px 0; }
   h1 { font-size: 32px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
   .lede { margin: 12px 0 36px; color: var(--muted); }
@@ -40,7 +41,7 @@
 <body>
 <div class="wrap">
   <main class="left">
-    <img class="logo" src="/assets/logo/arcloops-logo-01-full-color.svg" alt="Arcloops">
+    <div class="brandrow"><img class="logo" src="/assets/logo/arcloops-loop-color.svg" alt=""><b>WhatsApp Desk</b></div>
     <div class="center">
       <h1>Sign in</h1>
       <p class="lede">Open the WhatsApp inbox for your team.</p>
@@ -60,7 +61,7 @@
         <button class="btn full" id="go" type="submit">Sign in</button>
       </form>
     </div>
-    <div class="foot">Access is limited to the Arcloops team.</div>
+    <div class="foot">Access is limited to your team.</div>
   </main>
   <aside class="right" aria-hidden="true">
     <img class="deco" src="/assets/logo/arcloops-loop-black.svg" alt="">

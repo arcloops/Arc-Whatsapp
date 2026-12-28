@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inbox · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=22"></head>
+<title>Inbox · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=24"></head>
 <body data-page="inbox" data-title="Inbox">
 <main class="main" id="main" style="overflow:hidden">
   <div class="inbox" id="inbox">
@@ -16,7 +16,7 @@
     <aside class="dpanel" id="dpanel" aria-label="Details"></aside>
   </div>
 </main>
-<script src="/assets/shell.js?v=22"></script>
+<script src="/assets/shell.js?v=24"></script>
 <script>
 const { $, esc, api, send, toast, clock, initials, title, boot } = desk;
 let me, contacts = [], team = [], cur = null, msgs = [], tab = "all", mode = "reply", details = false, sig = "", lsig = "";
@@ -87,12 +87,17 @@ function openThread(id) {
   $("#inbox").classList.add("open");
   $("#thread").innerHTML = `
     <div class="thead">
-      <div class="who"><button class="btn ghost sm mback" id="back" aria-label="Back to list">‹</button><div class="avatar">${esc(initials(title(c)))}</div>
-        <div style="min-width:0"><h2 id="hn"></h2><div class="muted small" id="hp"></div></div></div>
-      <div class="acts"><button class="switch" id="aiSw" aria-pressed="false" title="Let the AI answer this chat"><span>AI</span><span class="tr"></span></button>
-        <select class="select sm" id="asg" aria-label="Assign this chat"></select>
-        <button class="btn sm" id="res"></button><button class="btn ghost sm" id="detBtn">Details</button></div></div>
-    <div class="win" id="win"></div>
+      <div class="hrow">
+        <div class="who"><button class="btn ghost sm mback" id="back" aria-label="Back to list">‹</button><div class="avatar">${esc(initials(title(c)))}</div>
+          <div class="wt"><h2 id="hn"></h2><div class="muted small" id="hp"></div></div></div>
+        <div class="hbtns"><button class="btn ghost sm" id="detBtn">Details</button><button class="btn sm" id="res"></button></div>
+      </div>
+      <div class="tbar">
+        <button class="switch" id="aiSw" aria-pressed="false" title="Let the AI answer this chat"><span class="tr"></span><span class="tl">AI replies</span></button>
+        <label class="own"><span>Owner</span><select class="select sm" id="asg" aria-label="Assign this chat"></select></label>
+        <div class="win" id="win"></div>
+      </div>
+    </div>
     <div class="msgs" id="msgs"></div>
     <div class="composer" id="comp">
       <div class="ctabs"><button data-m="reply" class="on">Reply</button><button data-m="note">Private note</button></div>
@@ -112,7 +117,8 @@ function paintHead() {
   $("#res").textContent = c.conv_status === "resolved" ? "Reopen" : "Resolve";
   const w = windowInfo(c), win = $("#win");
   win.className = "win" + (w.open ? "" : " closed");
-  win.innerHTML = w.open ? `<b>${w.hrs}h left</b> in the reply window. After that, WhatsApp only allows approved templates.` : `<b>Reply window closed.</b> The customer has to write again before you can send a free-text message.`;
+  win.innerHTML = w.open ? `<i></i><b>${w.hrs}h</b> left to reply` : `<i></i><b>Window closed</b> · needs a template`;
+  win.title = w.open ? "You can reply freely for 24 hours after the customer's last message. After that WhatsApp only allows approved templates." : "The customer has to write again before you can send a free-text message.";
   $("#go").disabled = mode === "reply" && !w.open; $("#txt").disabled = mode === "reply" && !w.open;
   $("#txt").placeholder = mode === "note" ? "Write a note only your team can see…" : w.open ? "Write a reply…" : "Reply window closed";
   const s = $("#sug");
