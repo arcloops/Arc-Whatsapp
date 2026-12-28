@@ -772,4 +772,4 @@ a.tile:hover { box-shadow: 0 1px 6px rgba(11, 20, 26, .12); border: 0; }
 .tfile { display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
 .tbtn { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1.2fr) 32px; gap: 8px; margin-bottom: 8px; align-items: center; }
 .tbtn .icon { width: 32px; height: 32px; }
-@media (max-width: 860px) { .tgrid { grid-template-columns: 1fr; } .tprev { position: static; order: -1; } .tbtn { grid-template-columns: 1fr 1fr; } .tbtn .icon { justify-self: end; } }
+@media (max-width: 860px) { .tgrid { grid-template-columns: 1fr; } .tprev { position: static; order: 2; } .wa { min-height: 0; } .tbtn { grid-template-columns: 1fr 1fr; } .tbtn .icon { justify-self: end; } }
