@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Inbox · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=36"></head>
+<title>Inbox · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=37"></head>
 <body data-page="inbox" data-title="Inbox">
 <main class="main" id="main" style="overflow:hidden">
   <div class="inbox" id="inbox">
@@ -16,10 +16,10 @@
     <aside class="dpanel" id="dpanel" aria-label="Details"></aside>
   </div>
 </main>
-<script src="/assets/shell.js?v=36"></script>
+<script src="/assets/shell.js?v=37"></script>
 <script>
 const { $, esc, api, send, toast, clock, initials, title, boot } = desk;
-let me, contacts = [], team = [], cur = null, msgs = [], tab = "all", mode = "reply", details = false, sig = "", lsig = "";
+let me, contacts = [], team = [], cur = null, msgs = [], tab = "mine", mode = "reply", details = false, sig = "", lsig = "";
 const DAY = 24 * 3600 * 1000;
 const byId = (id) => contacts.find((c) => c.wa_id === id);
 
@@ -58,7 +58,7 @@ function visible() {
 function renderSeg() {
   const live = contacts.filter((c) => c.last_at > 0), open = live.filter((c) => c.conv_status !== "resolved");
   const n = { all: open.length, mine: open.filter((c) => me.id != null && c.assignee_id === me.id).length, unassigned: open.filter((c) => c.assignee_id == null).length, resolved: live.length - open.length };
-  $("#seg").innerHTML = [["all", "All"], ["mine", "Mine"], ["unassigned", "Unassigned"], ["resolved", "Resolved"]].map(([k, l]) => `<button role="tab" class="${tab === k ? "on" : ""}" data-t="${k}">${l}<b>${n[k]}</b></button>`).join("");
+  $("#seg").innerHTML = [["mine", "Mine"], ["all", "All"], ["unassigned", "Unassigned"], ["resolved", "Resolved"]].map(([k, l]) => `<button role="tab" class="${tab === k ? "on" : ""}" data-t="${k}">${l}<b>${n[k]}</b></button>`).join("");
   const unread = open.filter((c) => c.unread > 0).length, b = $("#navBadge"); b.hidden = !unread; b.textContent = unread;
 }
 function renderList() {
@@ -315,9 +315,9 @@ async function toggleRec() {
 (async () => {
   try {
     me = await boot(); await refresh();
-    if (me.id != null && contacts.some((c) => c.last_at > 0 && c.conv_status !== "resolved" && c.assignee_id === me.id)) { tab = "mine"; lsig = ""; renderList(); } // people see their own chats first
+    if (me.id != null) { tab = "mine"; lsig = ""; renderList(); } // everyone starts on their own chats, then All
     const want = new URLSearchParams(location.search).get("chat");
-    if (want && byId(want)) { openThread(want); renderList(); }
+    if (want && byId(want)) { if (byId(want).assignee_id !== me.id) tab = "all"; lsig = ""; openThread(want); renderList(); }
     setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 5000);
   } catch (e) { $("#rows").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 })();

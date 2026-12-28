@@ -148,6 +148,7 @@ async function answerWithAi(waId: string) {
 app.set("trust proxy", 1); // behind Railway's proxy, so req.secure / req.ip are right
 
 type Who = { id: number | null; name: string; username: string; role: db.Role };
+let ownerId: number | undefined;
 const whoOf = (req: express.Request) => (req as any).who as Who;
 
 // The owner account (ADMIN_USER / ADMIN_PASSWORD from the environment) has no database row and is always an admin.
@@ -155,7 +156,12 @@ const whoOf = (req: express.Request) => (req as any).who as Who;
 async function whoIs(req: express.Request): Promise<Who | null> {
   const sess = readSession(req);
   if (!sess) return null;
-  if (sess.m === null) return sess.u === config.adminUser ? { id: null, name: config.adminUser, username: config.adminUser, role: "admin" } : null;
+  if (sess.m === null) {
+    if (sess.u !== config.adminUser) return null;
+    ownerId ??= await db.ensureOwnerMember(config.adminUser);
+    const o = await db.getMemberById(ownerId);
+    return { id: ownerId, name: o?.name ?? config.adminUser, username: config.adminUser, role: "admin" };
+  }
   const m = await db.getMemberById(sess.m);
   return m && m.username ? { id: m.id, name: m.name, username: m.username, role: m.role } : null;
 }
@@ -561,6 +567,7 @@ app.post("/api/team", adminOnly, async (req, res) => {
 app.patch("/api/team/:id", adminOnly, async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || !(await db.memberExists(id))) return res.status(404).json({ error: "Team member not found." });
+  if ((await db.getMemberById(id))?.username?.toLowerCase() === config.adminUser.toLowerCase()) return res.status(400).json({ error: "The owner account can't be changed here." });
   const patch: { role?: db.Role; password_hash?: string } = {};
   if ("role" in (req.body ?? {})) {
     if (req.body.role !== "admin" && req.body.role !== "employee") return res.status(400).json({ error: "Role must be admin or employee." });
@@ -580,6 +587,7 @@ app.delete("/api/team/:id", adminOnly, async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) return res.status(400).json({ error: "Bad id." });
   if (id === whoOf(req).id) return res.status(400).json({ error: "You can't remove yourself." });
+  if ((await db.getMemberById(id))?.username?.toLowerCase() === config.adminUser.toLowerCase()) return res.status(400).json({ error: "The owner account can't be removed." });
   await db.removeMember(id); // their leads become unassigned
   res.json({ ok: true });
 });

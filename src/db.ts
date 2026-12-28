@@ -188,6 +188,19 @@ export const listTeam = async () =>
     `SELECT t.id, t.name, t.username, t.role, (SELECT COUNT(*)::int FROM contacts c WHERE c.assignee_id = t.id) AS leads
      FROM team_members t ORDER BY lower(t.name)`)).rows as { id: number; name: string; username: string | null; role: Role; leads: number }[];
 
+// The owner login (from the environment) gets a team row with no password so chats can be assigned to them.
+// It can't sign in as a member: member sign-in needs a password hash.
+export async function ensureOwnerMember(username: string): Promise<number> {
+  const find = async () => (await pool.query("SELECT id FROM team_members WHERE lower(username) = lower($1)", [username])).rows[0]?.id as number | undefined;
+  let id = await find(); if (id) return id;
+  const base = (username.split("@")[0] || "Owner").replace(/[._-]+/g, " ").trim(); const nice = base.charAt(0).toUpperCase() + base.slice(1);
+  for (const name of [nice, `${nice} (owner)`]) {
+    await pool.query("INSERT INTO team_members (name, username, role, created_at) VALUES ($1,$2,'admin',$3) ON CONFLICT DO NOTHING", [name, username, Date.now()]);
+    id = await find(); if (id) return id;
+  }
+  throw new Error("Could not create the owner's team entry.");
+}
+
 export const getMemberById = async (id: number) =>
   (await pool.query("SELECT id, name, username, role, password_hash FROM team_members WHERE id = $1", [id])).rows[0] as Member | undefined;
 
