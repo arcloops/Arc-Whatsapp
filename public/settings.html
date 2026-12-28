@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Settings · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=37"></head><body data-page="settings" data-title="Settings">
+<title>Settings · Arcloops WhatsApp Desk</title><link rel="stylesheet" href="/assets/desk.css?v=38"></head><body data-page="settings" data-title="Settings">
 <main class="main" id="main"><div class="page narrow">
   <div id="denied" hidden class="card pad"><b>Only admins can see this page.</b><p class="muted">Ask an admin if something looks wrong with the WhatsApp connection.</p></div>
   <div id="body" hidden style="display:none;flex-direction:column;gap:18px">
@@ -8,6 +8,10 @@
     <dl class="kv card" id="conn2" style="margin-top:-8px"></dl>
     <div><h2 class="h2">Receiving messages</h2><p class="muted">To test, send a WhatsApp message to the number above from any phone. It should appear in the Inbox within seconds.</p></div>
     <dl class="kv card" id="recv" style="margin-top:-8px"></dl>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><h2 class="h2">Usage and cost</h2><p class="muted" style="margin:0">Messages, WhatsApp charges and AI use, month by month. Costs are estimates in US dollars.</p></div><select class="select" id="uy" aria-label="Year" style="width:auto"></select></div>
+    <div class="utiles" id="utiles"></div>
+    <div class="card scroll-x" id="utab" style="margin-top:-4px"></div>
+    <p class="muted small" id="unote" style="margin-top:-8px"></p>
     <div><h2 class="h2">Send a test message</h2><p class="muted">Free text only reaches someone who wrote to this number in the last 24 hours. For anyone else, use Meta's sample template, which WhatsApp allows to start a chat. Template messages are billed by Meta.</p></div>
     <form id="t" class="card pad" style="margin-top:-8px"><label class="l" for="tph" style="margin-top:0">Phone number</label><input class="input" id="tph" inputmode="tel" placeholder="8801712345678" autocomplete="off">
       <label class="l" for="tmode">Type</label><select class="select" id="tmode" style="width:100%"><option value="text">Free text (24-hour window)</option><option value="template">Sample template (hello_world)</option></select>
@@ -15,7 +19,7 @@
       <div style="margin-top:16px"><button class="btn">Send test message</button></div><div class="err" id="terr" role="alert"></div></form>
   </div>
 </div></main>
-<script src="/assets/shell.js?v=37"></script>
+<script src="/assets/shell.js?v=38"></script>
 <script>
 const { $, esc, api, send, toast, ago, boot } = desk;
 const row = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
@@ -39,5 +43,36 @@ async function check() {
 $("#tmode").onchange = () => ($("#txtw").hidden = $("#tmode").value === "template");
 $("#re").onclick = () => check().catch((e) => toast(e.message));
 $("#t").addEventListener("submit", async (e) => { e.preventDefault(); $("#terr").textContent = ""; try { await send("POST", "/connection/test-send", { phone: $("#tph").value, mode: $("#tmode").value, text: $("#ttx").value }); toast("Sent. Check the Inbox for the conversation and its delivery status."); check(); } catch (x) { $("#terr").textContent = x.message; } });
-(async () => { try { const me = await boot(); if (me.role !== "admin") { $("#denied").hidden = false; return; } const b = $("#body"); b.hidden = false; b.style.display = "flex"; await check(); } catch (e) { toast(e.message); } })();
+let usage = null;
+const usd = (n) => n === 0 ? "$0" : n < 0.01 ? "<$0.01" : "$" + n.toLocaleString(undefined, { minimumFractionDigits: n < 10 ? 2 : 0, maximumFractionDigits: 2 });
+const mname = (m) => new Date(m + "-15").toLocaleDateString([], { month: "long", year: "numeric" });
+function sum(rs) { return rs.reduce((a, r) => { const t = r.tpl.MARKETING + r.tpl.UTILITY + r.tpl.AUTHENTICATION; a.recv += r.received; a.sent += r.sent_team + r.sent_ai + r.sent_campaign; a.tpl += t; a.meta += r.meta_cost; a.ai += r.ai_answers; a.aic += r.ai_cost; a.tok += r.ai_in_tokens + r.ai_out_tokens; return a; }, { recv: 0, sent: 0, tpl: 0, meta: 0, ai: 0, aic: 0, tok: 0 }); }
+function paintUsage() {
+  if (!usage) return;
+  const y = $("#uy").value, rs = usage.months.filter((r) => y === "all" || r.month.startsWith(y));
+  const now = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" }).slice(0, 7), cur = usage.months.find((r) => r.month === now);
+  const A = sum(rs), C = sum(cur ? [cur] : []), tile = (l, t) => `<div class="ut"><div class="muted small">${l}</div>${t}</div>`;
+  $("#utiles").innerHTML = tile("This month", `<b>${usd(C.meta + C.aic)}</b><span class="muted small">${C.sent + C.recv} messages · ${C.tpl} paid templates · ${C.ai} AI answers</span>`)
+    + tile(y === "all" ? "All time" : y, `<b>${usd(A.meta + A.aic)}</b><span class="muted small">${A.sent + A.recv} messages · ${A.tpl} paid templates · ${A.ai} AI answers</span>`)
+    + tile("WhatsApp charges", `<b>${usd(A.meta)}</b><span class="muted small">${A.tpl} template messages${y === "all" ? "" : " in " + y}</span>`)
+    + tile("AI use", `<b>${usd(A.aic)}</b><span class="muted small">${A.ai} answers · ${A.tok.toLocaleString()} tokens</span>`);
+  const trow = (r) => {
+    const t = r.tpl.MARKETING + r.tpl.UTILITY + r.tpl.AUTHENTICATION, tip = `Marketing ${r.tpl.MARKETING} · Utility ${r.tpl.UTILITY} · Authentication ${r.tpl.AUTHENTICATION}`;
+    return `<tr><td><b>${mname(r.month)}</b></td><td class="right">${r.received}</td><td class="right" title="Team ${r.sent_team} · AI ${r.sent_ai} · Campaigns ${r.sent_campaign}">${r.sent_team + r.sent_ai + r.sent_campaign}</td><td class="right" title="${tip}">${t}</td><td class="right">${usd(r.meta_cost)}</td><td class="right" title="${r.ai_handoffs} handed to a person · ${r.ai_errors} errors">${r.ai_answers}</td><td class="right">${usd(r.ai_cost)}</td><td class="right"><b>${usd(r.meta_cost + r.ai_cost)}</b></td></tr>`;
+  };
+  $("#utab").innerHTML = rs.length
+    ? `<table class="tbl"><thead><tr><th>Month</th><th class="right">Received</th><th class="right">Sent</th><th class="right">Paid templates</th><th class="right">WhatsApp cost</th><th class="right">AI answers</th><th class="right">AI cost</th><th class="right">Total</th></tr></thead><tbody>${rs.map(trow).join("")}<tr class="utot"><td><b>Total</b></td><td class="right">${A.recv}</td><td class="right">${A.sent}</td><td class="right">${A.tpl}</td><td class="right">${usd(A.meta)}</td><td class="right">${A.ai}</td><td class="right">${usd(A.aic)}</td><td class="right"><b>${usd(A.meta + A.aic)}</b></td></tr></tbody></table>`
+    : '<div class="empty"><b>No usage yet</b>Messages and charges will appear here month by month.</div>';
+  const r = usage.rates;
+  $("#unote").textContent = `Estimates: WhatsApp template messages at $${r.meta.MARKETING} (marketing) and $${r.meta.UTILITY} (utility or authentication) each; AI at $${r.ai_per_million.in} per million input and $${r.ai_per_million.out} per million output tokens (${r.model}). Replies inside the 24-hour window are free on WhatsApp. AI token counts are recorded from the day this section was added, so earlier answers are counted without a cost. Meta's invoice and the Anthropic console are the source of truth. Months follow Bangladesh time.`;
+}
+async function loadUsage() {
+  usage = await api("/usage");
+  const ys = [...new Set(usage.months.map((r) => r.month.slice(0, 4)))], v = $("#uy").value;
+  $("#uy").innerHTML = `<option value="all">All time</option>` + ys.map((y) => `<option>${y}</option>`).join("");
+  $("#uy").value = [...$("#uy").options].some((o) => o.value === v) ? v : "all";
+  paintUsage();
+}
+$("#uy").onchange = paintUsage;
+(async () => { try { const me = await boot(); if (me.role !== "admin") { $("#denied").hidden = false; return; } loadUsage().catch((e) => { $("#utab").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }); const b = $("#body"); b.hidden = false; b.style.display = "flex"; await check(); } catch (e) { toast(e.message); } })();
 </script></body></html>

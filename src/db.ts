@@ -87,6 +87,8 @@ export async function initDb() {
     CREATE TABLE IF NOT EXISTS ai_log (
       id SERIAL PRIMARY KEY, wa_id TEXT, at BIGINT NOT NULL, action TEXT NOT NULL, input TEXT, output TEXT, error TEXT
     );
+    ALTER TABLE ai_log ADD COLUMN IF NOT EXISTS in_tokens INTEGER;
+    ALTER TABLE ai_log ADD COLUMN IF NOT EXISTS out_tokens INTEGER;
     ALTER TABLE team_members ADD COLUMN IF NOT EXISTS username TEXT;
     ALTER TABLE team_members ADD COLUMN IF NOT EXISTS password_hash TEXT;
     ALTER TABLE team_members ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'employee';
@@ -300,9 +302,33 @@ export const getSettings = async () =>
 export const setSetting = (k: string, v: string) =>
   pool.query("INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2", [k, v]);
 
-export const logAi = (e: { wa_id?: string; action: string; input?: string; output?: string; error?: string }) =>
-  pool.query("INSERT INTO ai_log (wa_id, at, action, input, output, error) VALUES ($1,$2,$3,$4,$5,$6)",
-    [e.wa_id ?? null, Date.now(), e.action, e.input?.slice(0, 2000) ?? null, e.output?.slice(0, 4000) ?? null, e.error?.slice(0, 1000) ?? null]);
+export const logAi = (e: { wa_id?: string; action: string; input?: string; output?: string; error?: string; in_tokens?: number; out_tokens?: number }) =>
+  pool.query("INSERT INTO ai_log (wa_id, at, action, input, output, error, in_tokens, out_tokens) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+    [e.wa_id ?? null, Date.now(), e.action, e.input?.slice(0, 2000) ?? null, e.output?.slice(0, 4000) ?? null, e.error?.slice(0, 1000) ?? null, e.in_tokens ?? null, e.out_tokens ?? null]);
+
+// Usage per calendar month (Dhaka time): chats, template messages Meta bills, and AI calls and tokens.
+const MONTH = (col: string) => `to_char(to_timestamp(${col} / 1000.0) AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM')`;
+export async function usageByMonth() {
+  const msgs = (await pool.query(
+    `SELECT ${MONTH("at")} AS m,
+       COUNT(*) FILTER (WHERE direction = 'in')::int AS received,
+       COUNT(*) FILTER (WHERE direction = 'out' AND by = 'ai')::int AS sent_ai,
+       COUNT(*) FILTER (WHERE direction = 'out' AND by <> 'ai' AND body LIKE '[Campaign%')::int AS sent_campaign,
+       COUNT(*) FILTER (WHERE direction = 'out' AND by <> 'ai' AND body NOT LIKE '[Campaign%')::int AS sent_team
+     FROM messages WHERE direction IN ('in','out') GROUP BY 1`)).rows;
+  const tpl = (await pool.query(
+    `SELECT ${MONTH("r.at")} AS m, COALESCE(NULLIF(c.category,''), 'MARKETING') AS cat, COUNT(*)::int AS n
+     FROM campaign_recipients r JOIN campaigns c ON c.id = r.campaign_id
+     WHERE r.status IN ('sent','delivered','read') AND r.at IS NOT NULL GROUP BY 1, 2`)).rows;
+  const ai = (await pool.query(
+    `SELECT ${MONTH("at")} AS m,
+       COUNT(*) FILTER (WHERE action IN ('replied','drafted'))::int AS answers,
+       COUNT(*) FILTER (WHERE action = 'handoff')::int AS handoffs,
+       COUNT(*) FILTER (WHERE action = 'error')::int AS errors,
+       COALESCE(SUM(in_tokens),0)::bigint AS in_tokens, COALESCE(SUM(out_tokens),0)::bigint AS out_tokens
+     FROM ai_log GROUP BY 1`)).rows;
+  return { msgs, tpl, ai };
+}
 export const listAiLog = async (n = 100) =>
   (await pool.query(
     `SELECT l.*, c.name FROM ai_log l LEFT JOIN contacts c ON c.wa_id = l.wa_id ORDER BY l.at DESC LIMIT $1`, [n])).rows;

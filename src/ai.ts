@@ -27,7 +27,7 @@ function system(a: AiSettings) {
 }
 
 // Returns the text to say, or HANDOFF, or null when the AI cannot or should not answer.
-export async function aiReply(waId: string, a?: AiSettings): Promise<{ text: string | null; handoff: boolean; error?: string; input?: string }> {
+export async function aiReply(waId: string, a?: AiSettings): Promise<{ text: string | null; handoff: boolean; error?: string; input?: string; in_tokens?: number; out_tokens?: number }> {
   if (!config.anthropicKey) return { text: null, handoff: false, error: "No ANTHROPIC_API_KEY on the server." };
   a ??= await aiSettings();
   const history = (await db.recentHistory(waId, 12)).map((m) => ({ role: m.direction === "in" ? "user" : "assistant", content: m.body }));
@@ -40,9 +40,10 @@ export async function aiReply(waId: string, a?: AiSettings): Promise<{ text: str
   });
   if (!res.ok) { const t = await res.text(); console.error("AI error", res.status, t.slice(0, 300)); return { text: null, handoff: false, input, error: `AI provider returned ${res.status}` }; }
   const json: any = await res.json();
+  const used = { in_tokens: Number(json.usage?.input_tokens ?? 0) + Number(json.usage?.cache_read_input_tokens ?? 0) + Number(json.usage?.cache_creation_input_tokens ?? 0), out_tokens: Number(json.usage?.output_tokens ?? 0) };
   // The answer can start with a "thinking" block, so join every text block instead of reading only the first one.
   const text: string = (Array.isArray(json.content) ? json.content : []).filter((b: any) => b?.type === "text").map((b: any) => b.text ?? "").join("\n").trim();
-  if (!text) return { text: null, handoff: false, input, error: "Empty answer from the AI." };
-  if (text.includes(HANDOFF)) return { text: null, handoff: true, input };
-  return { text, handoff: false, input };
+  if (!text) return { text: null, handoff: false, input, error: "Empty answer from the AI.", ...used };
+  if (text.includes(HANDOFF)) return { text: null, handoff: true, input, ...used };
+  return { text, handoff: false, input, ...used };
 }

@@ -126,21 +126,21 @@ async function answerWithAi(waId: string) {
   const settings = await aiSettings();
   if (settings.mode === "off") return;
   const r = await aiReply(waId, settings);
-  if (r.error) { if (config.anthropicKey) await db.logAi({ wa_id: waId, action: "error", input: r.input, error: r.error }); return; }
+  if (r.error) { if (config.anthropicKey) await db.logAi({ wa_id: waId, action: "error", input: r.input, error: r.error, in_tokens: r.in_tokens, out_tokens: r.out_tokens }); return; }
   if (r.handoff) {
     await db.updateLead(waId, { needs_human: 1 });
     await db.saveNote({ id: "note_" + crypto.randomUUID(), wa_id: waId, body: "AI handed this chat to a person.", by: "ai", at: Date.now() });
-    await db.logAi({ wa_id: waId, action: "handoff", input: r.input });
+    await db.logAi({ wa_id: waId, action: "handoff", input: r.input, in_tokens: r.in_tokens, out_tokens: r.out_tokens });
     return;
   }
   if (!r.text) return;
   if (settings.mode === "auto") {
     const id = await sendText(waId, r.text);
     await db.saveOutbound({ id, wa_id: waId, body: r.text, by: "ai", at: Date.now() });
-    await db.logAi({ wa_id: waId, action: "replied", input: r.input, output: r.text });
+    await db.logAi({ wa_id: waId, action: "replied", input: r.input, output: r.text, in_tokens: r.in_tokens, out_tokens: r.out_tokens });
   } else {
     await db.updateLead(waId, { ai_draft: r.text });
-    await db.logAi({ wa_id: waId, action: "drafted", input: r.input, output: r.text });
+    await db.logAi({ wa_id: waId, action: "drafted", input: r.input, output: r.text, in_tokens: r.in_tokens, out_tokens: r.out_tokens });
   }
 }
 
@@ -232,6 +232,19 @@ app.get("/api/me", (req, res) => { const w = whoOf(req); res.json({ id: w.id, na
 app.get("/api/status", async (_req, res) => {
   const a = await aiSettings();
   res.json({ connected: !!(config.token && config.phoneNumberId), ai: { mode: a.mode, key: !!config.anthropicKey } });
+});
+// Prices used for the estimates. Meta's invoice and Anthropic's console are the source of truth.
+const META_RATE: Record<string, number> = { MARKETING: 0.07, UTILITY: 0.004, AUTHENTICATION: 0.004 }; // USD per template message
+const AI_RATE = { in: 0.10 / 1e6, out: 0.50 / 1e6 }; // claude-haiku-5-5, USD per token (prompts under 100k tokens)
+app.get("/api/usage", adminOnly, async (_req, res) => {
+  const u = await db.usageByMonth();
+  const rows = new Map<string, any>();
+  const row = (m: string) => { if (!rows.has(m)) rows.set(m, { month: m, received: 0, sent_team: 0, sent_ai: 0, sent_campaign: 0, tpl: { MARKETING: 0, UTILITY: 0, AUTHENTICATION: 0 }, meta_cost: 0, ai_answers: 0, ai_handoffs: 0, ai_errors: 0, ai_in_tokens: 0, ai_out_tokens: 0, ai_cost: 0 }); return rows.get(m); };
+  for (const x of u.msgs) Object.assign(row(x.m), { received: x.received, sent_team: x.sent_team, sent_ai: x.sent_ai, sent_campaign: x.sent_campaign });
+  for (const x of u.tpl) { const r = row(x.m); const cat = META_RATE[x.cat] !== undefined ? x.cat : "MARKETING"; r.tpl[cat] += x.n; r.meta_cost += x.n * META_RATE[cat]; }
+  for (const x of u.ai) { const r = row(x.m); Object.assign(r, { ai_answers: x.answers, ai_handoffs: x.handoffs, ai_errors: x.errors, ai_in_tokens: Number(x.in_tokens), ai_out_tokens: Number(x.out_tokens) }); r.ai_cost = r.ai_in_tokens * AI_RATE.in + r.ai_out_tokens * AI_RATE.out; }
+  const months = [...rows.values()].filter((r) => r.month).sort((a, b) => b.month.localeCompare(a.month));
+  res.json({ months, rates: { meta: META_RATE, ai_per_million: { in: 0.10, out: 0.50 }, model: config.aiModel }, timezone: "Asia/Dhaka" });
 });
 app.get("/api/overview", async (_req, res) => res.json(await db.overview()));
 app.get("/api/contacts", async (_req, res) => res.json(await db.listContacts()));

@@ -803,3 +803,10 @@ select.select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://w
 .rxpick { position: absolute; left: 0; bottom: calc(100% - 22px); background: #fff; border-radius: 999px; box-shadow: 0 2px 12px rgba(11,20,26,.25); padding: 4px 6px; display: flex; gap: 2px; z-index: 5; }
 .rxpick button { border: 0; background: none; font-size: 22px; padding: 2px 5px; border-radius: 50%; cursor: pointer; }
 .rxpick button:hover { background: var(--wa-panel); transform: scale(1.15); }
+
+/* ===== v15 usage ===== */
+.utiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.ut { background: #fff; border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 2px; box-shadow: 0 1px 2px rgba(11,20,26,.06); }
+.ut b { font-size: 24px; color: var(--wa-ink); }
+.utot td { background: var(--wa-panel); }
+.tbl td.right, .tbl th.right { text-align: right; white-space: nowrap; }
